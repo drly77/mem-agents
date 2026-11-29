@@ -18,6 +18,9 @@ comptée dans `mem etat`, sans son contenu.
     mem verifier-perte AVANT APRES
     mem point FICHIER|-   (point de reprise neuf avant /clear ou /compact ; l'ancien part mot pour mot en archive)
     mem bench questions.tsv [--n 10]   (top 1, top 3, MRR ; une ligne « question<TAB>note,note »)
+    mem synthese "question" [--json]   (réponse rédigée à partir des notes : passe la main à l'outil à part
+                                        mem-synthese ; la SEULE commande qui envoie du texte à un modèle distant :
+                                        la question telle quelle, et des extraits de notes filtrés des secrets)
 
 Noms anglais (mêmes commandes) : search, show, add, index, status, stale, neighbors,
 duplicates, handover, check-loss ; --dir, --fast, --in, --all, --since, --anyway, --threshold,
@@ -2814,6 +2817,7 @@ def retrouver(args) -> int:
 COMMANDES_EN = {"search": "chercher", "show": "voir", "add": "ajouter", "neighbors": "voisins",
                 "index": "indexer", "status": "etat", "stale": "perimes", "duplicates": "doublons",
                 "handover": "point", "check-loss": "verifier-perte", "recall": "retrouver"}
+# « synthesize » n'y est pas : « mem synthese|synthesize » passe la main avant argparse (voir main)
 
 
 def deux_noms(fr: str, en: str) -> tuple[str, str]:
@@ -2826,7 +2830,34 @@ def commande(sub, fr: str, en: str, **kw):
     return sub.add_parser(premier, aliases=[autre], **kw)
 
 
+SYNTHESE = ("synthese", "synthesize")
+
+
+def synthese(dossier, reste: list) -> int:
+    """« mem synthese » : passe la main à l'outil à part mem-synthese, s'il est installé.
+
+    mem lui-même n'appelle aucun modèle distant ; mem-synthese, si : il envoie la question et des extraits
+    de notes (filtrés des secrets) à Claude, par Claude Code. Il est donc optionnel et séparé."""
+    import shutil
+    outil = shutil.which("mem-synthese")
+    if outil is None:
+        print(tr("mem : « mem synthese » demande l'outil à part mem-synthese (absent du PATH) ; "
+                 "mem seul cherche sans modèle distant : mem chercher",
+                 "mem: \"mem synthesize\" needs the separate mem-synthese tool (not on PATH); "
+                 "mem alone searches with no remote model: mem search"), file=sys.stderr)
+        return 2
+    return subprocess.call([outil] + (["--dossier", str(dossier)] if dossier else []) + list(reste))
+
+
 def main(argv=None) -> int:
+    # « mem [--dossier D] synthese … » passe la main AVANT argparse : options et -h vont à mem-synthese
+    brut = list(sys.argv[1:] if argv is None else argv)
+    if brut and brut[0] in SYNTHESE:
+        return synthese(None, brut[1:])
+    if len(brut) >= 3 and brut[0] in ("--dossier", "--dir") and brut[2] in SYNTHESE:
+        return synthese(brut[1], brut[3:])
+    if len(brut) >= 2 and brut[0].startswith(("--dossier=", "--dir=")) and brut[1] in SYNTHESE:
+        return synthese(brut[0].split("=", 1)[1], brut[2:])
     ap = argparse.ArgumentParser(prog="mem", description=tr(
         "chercher dans la mémoire des agents, sans réseau ni modèle distant",
         "search your coding agents' memory, with no network and no remote model"))
@@ -2964,8 +2995,15 @@ def main(argv=None) -> int:
     co.add_argument("--bench", type=Path, metavar=tr("QUESTIONS", "QUESTIONS"),
                     help=tr("top 1, top 3, MRR : une ligne « question<TAB>fichier,fichier »",
                             "top 1, top 3, MRR: one line \"question<TAB>file,file\""))
+    commande(sub, "synthese", "synthesize",  # pour l'aide seulement : main passe la main avant argparse
+             help=tr("réponse rédigée à partir des notes, par l'outil à part mem-synthese (seule commande "
+                     "qui appelle un modèle distant ; la question part sans filtre)",
+                     "written answer from the notes, by the separate mem-synthese tool (the only command "
+                     "that calls a remote model; the question is sent unfiltered)"))
     args = ap.parse_args(argv)
     args.cmd = COMMANDES_EN.get(args.cmd, args.cmd)  # « mem search » = « mem chercher »
+    if args.cmd in SYNTHESE:  # forme non reconnue avant argparse (--dossier=D, --dir=D…) : même passage de main
+        return synthese(args.dossier, [])
     if args.cmd == "code":
         return code(args)
     if args.cmd == "retrouver":
