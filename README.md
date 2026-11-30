@@ -401,6 +401,8 @@ visible. The safest thing is still to never write a secret into agent memory.
 | `MEM_DIR` | memory directory |
 | `MEM_LANG` | `en` or `fr`: language of help and messages (default: from `LC_ALL`, `LC_MESSAGES`, `LANG`; English) |
 | `MEM_DATES_US` | `1`: « 11/12 » reads month/day (November 12), in questions and at the head of passages (default: day/month) |
+| `MEM_DATES_GIT=0` | date undated passages by the note's last write instead of the git commit that wrote their latest line |
+| `MEM_POIDS_PERIODE` | weight of the « within the period » ranking when the question contains a date (1.5) |
 | `MEM_DB` | index database (default `~/.local/share/mem/<project>.db`, mode 0600) |
 | `MEM_SENS=0` | no search by meaning |
 | `MEM_SENS_URL` | Ollama endpoint (`http://127.0.0.1:11434/api/embed`) |
@@ -428,8 +430,9 @@ reviewer, review, code-review
 container, vm, proxmox
 ```
 
-The built-in synonyms, stop words and date formats are French; English notes are searched by words and
-by meaning, but benefit less from those helpers.
+Dates and stop words are understood in French and in English (« 12/11 », « 12 novembre », November 12,
+two days ago…). The built-in synonyms are French only: English notes are searched by words and by meaning,
+and you can add your own synonyms (above).
 
 A question asking for the "latest", "current" or "recent" state (« dernier », « actuel », « récent ») is neither
 searched by meaning nor reranked: dates matter more than closeness of meaning there, and `mem` puts the most recent passages first.
