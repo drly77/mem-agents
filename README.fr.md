@@ -27,7 +27,8 @@ chacune avec son rôle (coordination, développement, relecture, exploitation), 
 messages, se passent le travail et partagent la même mémoire de projet. `mem` est né de cette
 expérience. La mémoire commune qui grossit, le contexte relu à chaque échange, les décisions
 oubliées après un /clear : je les ai rencontrés avant de chercher à les régler, et les chiffres de
-ce README ont été mesurés sur cette installation.
+ce README ont été mesurés sur cette installation. Ce système est présenté en slides :
+[Une équipe d'agents Claude Code](https://claude.ai/artifact/GCGpCbd7WUqrhNhctvQv6b#slide-3dd33bdac6c2).
 
 Le code et la documentation ont été écrits avec ces agents. Je décide de ce qu'il faut faire, je
 valide les changements et je fais refaire les mesures ; les agents écrivent le code et les textes,

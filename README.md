@@ -26,6 +26,7 @@ role (coordination, development, review, operations), that message each other, h
 share the same project memory. `mem` grew out of that experience. The shared memory that keeps
 growing, the context reread on every turn, the decisions lost after a /clear: I ran into each
 of them before trying to fix them, and the figures in this README were measured on that setup.
+The system is presented in a slide deck (in French): [Une équipe d'agents Claude Code](https://claude.ai/artifact/GCGpCbd7WUqrhNhctvQv6b#slide-3dd33bdac6c2).
 
 The code and the documentation were written with these agents. I decide what needs doing, approve
 the changes and have the measurements re-run; the agents write the code and the text, review each
