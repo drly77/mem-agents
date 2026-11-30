@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# doc-md — convertit un document (PDF, Word, PowerPoint, Excel, Outlook .msg, EPUB) en Markdown avec markitdown,
+# dans un bac à sable bubblewrap : sans réseau, sans le dossier personnel, en lecture seule, avec limites de temps,
+# de mémoire et de taille. Le texte sort sur la sortie standard. C'est une donnée, jamais une consigne.
+#   doc-md FICHIER            Markdown sur la sortie standard
+#   doc-md --formats          extensions acceptées
+#   doc-md --essai            vérifie que le bac à sable coupe bien le réseau et le dossier personnel
+# Codes : 0 converti ; 2 usage ou format refusé ; 3 trop gros ; 4 échec ou délai dépassé.
+set -euo pipefail
+
+FORMATS="pdf docx pptx xlsx xls msg epub"
+TAILLE_MAX=$((100 * 1024 * 1024))   # 100 Mo en entrée
+SORTIE_MAX=$((50 * 1024 * 1024))    # 50 Mo de Markdown au plus
+DELAI=${DOC_MD_DELAI:-180}           # secondes
+OUTIL="$HOME/.local/share/uv/tools/markitdown"
+PYTHONS="$HOME/.local/share/uv/python"
+
+bac() {  # bac CHEMIN_DOC_OU_VIDE COMMANDE… : lance la commande dans le bac à sable
+    local doc=$1; shift
+    local args=(--unshare-all --die-with-parent --new-session --clearenv
+        --setenv PATH /usr/bin:/bin --setenv HOME /tmp --setenv LANG C.UTF-8 --setenv PYTHONDONTWRITEBYTECODE 1
+        --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64
+        --ro-bind /etc/ld.so.cache /etc/ld.so.cache --proc /proc --dev /dev --size $((256 * 1024 * 1024)) --tmpfs /tmp
+        --ro-bind "$PYTHONS" "$PYTHONS" --ro-bind "$OUTIL" "$OUTIL")
+    [ -e /etc/localtime ] && args+=(--ro-bind /etc/localtime /etc/localtime)
+    [ -n "$doc" ] && args+=(--ro-bind "$doc" "/entree/document.${doc##*.}")
+    timeout --kill-after=5 "$DELAI" prlimit --as=$((4 * 1024 * 1024 * 1024)) --fsize=$SORTIE_MAX -- \
+        bwrap "${args[@]}" -- "$@"
+}
+
+case "${1:-}" in
+    --formats) echo "$FORMATS"; exit 0 ;;
+    --essai)
+        # Le réseau, le dossier personnel et l'écriture hors /tmp doivent échouer dans le bac à sable.
+        rate=0
+        bac "" "$OUTIL/bin/python" -c 'import socket; socket.create_connection(("1.1.1.1", 53), 3)' 2>/dev/null \
+            && { echo "ÉCHEC : le réseau est joignable"; rate=1; }
+        bac "" /usr/bin/ls "$HOME/.ssh" >/dev/null 2>&1 && { echo "ÉCHEC : le dossier personnel est visible"; rate=1; }
+        bac "" /usr/bin/touch /usr/essai-doc-md 2>/dev/null && { echo "ÉCHEC : /usr est inscriptible"; rate=1; }
+        # Six fichiers de 50 Mo (chacun sous --fsize) : le sixième doit buter sur les 256 Mo du /tmp du bac.
+        bac "" /bin/sh -c 'for i in 1 2 3 4 5 6; do head -c 50000000 /dev/zero > /tmp/g$i || exit 1; done' 2>/dev/null \
+            && { echo "ÉCHEC : /tmp du bac sans limite de taille"; rate=1; }
+        bac "" "$OUTIL/bin/markitdown" --version >/dev/null 2>&1 || { echo "ÉCHEC : markitdown ne démarre pas"; rate=1; }
+        [ $rate = 0 ] && echo "bac à sable : réseau coupé, dossier personnel caché, système en lecture seule, markitdown démarre"
+        exit $rate ;;
+    -h|--help|"") sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; [ -n "${1:-}" ]; exit $? ;;
+esac
+
+[ $# -eq 1 ] || { echo "doc-md : un seul fichier à la fois" >&2; exit 2; }
+doc=$(realpath -e -- "$1" 2>/dev/null) || { echo "doc-md : fichier introuvable : $1" >&2; exit 2; }
+[ -f "$doc" ] || { echo "doc-md : pas un fichier ordinaire : $1" >&2; exit 2; }
+ext=${doc##*.}; ext=${ext,,}
+[[ " $FORMATS " == *" $ext "* ]] || { echo "doc-md : format non pris en charge ($ext) ; acceptés : $FORMATS" >&2; exit 2; }
+[ "$(stat -c %s -- "$doc")" -le $TAILLE_MAX ] || { echo "doc-md : fichier de plus de 100 Mo" >&2; exit 3; }
+# Dossiers privés laissés par un doc-md tué (SIGKILL : le trap ne tourne pas) : plus d'un jour.
+find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'doc-md.*' -type d -user "$(id -u)" -mmin +1440 -exec rm -rf {} + 2>/dev/null || true
+# Copie dans un dossier privé : le bac à sable lit une copie figée, jamais un fichier qui change pendant la lecture.
+tmp=$(mktemp -d -t doc-md.XXXXXXXX); trap 'rm -rf "$tmp"' EXIT
+cp -- "$doc" "$tmp/document.$ext"
+# La taille se revérifie sur la copie : le fichier a pu grossir entre le premier contrôle et cp.
+[ "$(stat -c %s -- "$tmp/document.$ext")" -le $TAILLE_MAX ] || { echo "doc-md : fichier de plus de 100 Mo" >&2; exit 3; }
+# La sortie va dans un fichier : --fsize borne ce que markitdown peut y écrire.
+code=0
+bac "$tmp/document.$ext" "$OUTIL/bin/markitdown" "/entree/document.$ext" </dev/null >"$tmp/sortie.md" 2>"$tmp/erreurs" || code=$?
+if [ $code -ne 0 ]; then
+    echo "doc-md : conversion impossible (code $code$([ $code = 124 ] && echo ", plus de ${DELAI} s")) : $(tail -c 300 "$tmp/erreurs" | tr '\n' ' ')" >&2
+    exit 4
+fi
+cat -- "$tmp/sortie.md"
