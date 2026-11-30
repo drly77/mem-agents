@@ -55,8 +55,8 @@ transcriptions de Claude Code (voir plus bas) : les notes restent la mémoire de
 transcriptions un historique qu'on consulte.
 
 Chaque commande et chaque option a aussi un nom anglais, qui marche de la même façon : `search`, `show`,
-`add`, `status`, `duplicates`, `neighbors`, `stale`, `handover`, `check-loss`, `index`, `recall` ; `--dir`, `--fast`,
-`--in`, `--all`, `--since`, `--anyway`, `--threshold`, `--repo`, `--author`. L'aide et les messages suivent la
+`add`, `status`, `duplicates`, `neighbors`, `stale`, `handover`, `check-loss`, `index`, `recall`, `links` ; `--dir`,
+`--fast`, `--in`, `--all`, `--since`, `--anyway`, `--threshold`, `--depth`, `--repo`, `--author`. L'aide et les messages suivent la
 langue du système (français si `LANG` commence par `fr`, anglais sinon) ; `MEM_LANG=fr` ou `MEM_LANG=en` l'impose.
 
 ```
@@ -66,7 +66,10 @@ mem chercher --dans project/ "relais"       # seulement ce sous-dossier (ou une 
 mem chercher --json "relais" | jq -r .ref   # une ligne JSON par résultat, pour un script (aussi : retrouver, code)
 mem chercher "sauvegarde la semaine dernière"  # une date dans la question (le 12/11, fin octobre, il y a 2 semaines,
                                              # November 12, 3 weeks ago…) fait remonter ce qui a été écrit à ce moment-là
-mem voir project/deploiement.md:12
+mem voir project/deploiement.md:12           # finit par « Liée à : … », les notes liées à celle-ci
+mem liens project/deploiement.md             # notes qu'elle cite ([[nom]], [titre](x.md)), notes qui la citent, sa ligne
+                                             # de l'index, remplacements ; --niveaux 2 : les notes liées à celles-là
+                                             # (le classement de mem chercher ne change pas)
 mem ajouter --type feedback "titre" < texte
 mem etat                                     # notes, passages, lignes écartées comme secrets
 mem doublons                                 # notes qui se répètent ou se contredisent (par le sens), avec la date de chaque passage

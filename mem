@@ -8,7 +8,10 @@ Aucune ligne qui ressemble à un secret n'entre dans l'index : elle est
 comptée dans `mem etat`, sans son contenu.
 
     mem chercher "relais B wireguard" [--n 5] [--type project] [--depuis 2026-11-01] [--archives] [--dans project/] [--tous] [--vite]
-    mem voir fichier:ligne
+    mem voir fichier:ligne   (finit par « Liée à : … », les notes liées à cette note)
+    mem liens NOTE [--niveaux 2] [--archives]   (notes qu'elle cite par [[nom]] ou [titre](x.md), notes qui la
+                                                 citent, place dans l'index, remplacements ; sans effet sur le
+                                                 classement de mem chercher)
     mem ajouter --type project "titre" < texte
     mem indexer | mem etat
     mem perimes [--depot D] [--dans project/]   (renvois morts : chemin, fichier, commit, note de l'index ;
@@ -25,7 +28,7 @@ comptée dans `mem etat`, sans son contenu.
                                         la question telle quelle, et des extraits de notes filtrés des secrets)
 
 Noms anglais (mêmes commandes) : search, show, add, index, status, stale, neighbors,
-duplicates, handover, check-loss ; --dir, --fast, --in, --all, --since, --anyway, --threshold,
+duplicates, handover, check-loss, links ; --dir, --fast, --in, --all, --since, --anyway, --threshold, --depth,
 --repo, --author.
 Langue de l'aide et des messages : $MEM_LANG (fr, en), sinon la locale ; anglais par défaut.
 
@@ -1786,6 +1789,15 @@ def voir(racine: Path, base: Path, cible: str) -> int:
     if row[1] == "document":
         print(DOC_AVIS.strip())
     print(row[0])
+    if row[1] != "document" and not MODE_CODE and not _est_index(fichier):  # l'index cite tout : rien à ajouter
+        try:
+            liees = notes_liees(racine, fichier)
+        except Exception:  # noqa: BLE001 — les liens ne sont qu'un renvoi : jamais d'échec de mem voir à cause d'eux
+            liees = []
+        if liees:
+            reste = len(liees) - LIENS_VOIR_MAX
+            print("\n" + tr("Liée à : ", "Linked to: ") + ", ".join(liees[:LIENS_VOIR_MAX])
+                  + (f" (+{reste})" if reste > 0 else "") + tr(f"  (mem liens {fichier})", f"  (mem links {fichier})"))
     return 0
 
 
@@ -2307,6 +2319,203 @@ def renvois_remplaces(racine: Path, dans: str | None = None) -> list[tuple[str, 
     return sorted(set(trouves))
 
 
+# Liens entre notes (P320, 30/11/2026 ; idée lue dans Basic Memory, réécrite, aucun code repris) : d'une note,
+# les notes qu'elle cite et celles qui la citent. Sert à mem liens et à la fin de mem voir ; le classement de
+# mem chercher n'en tient pas compte.
+LIENS_DESCRIPTION_MAX = 90  # caractères de description affichés après chaque note
+LIENS_VOIR_MAX = 6  # notes nommées à la fin de mem voir
+
+
+def graphe_liens(racine: Path):
+    """(sortants, descriptions, resoudre, partages). sortants : {note: [(ligne, genre, cible)]} pour chaque note, genre
+    « lien » ([[nom]] ou [titre](x.md) dans le texte) ou « remplace » (en-tête, ligne 0) ; cible : chemin relatif
+    d'une note, ou « ?nom » si aucune note ne porte ce nom. resoudre(nom, source) : notes de ce nom. [[nom]] : par
+    chemin s'il contient un « / », sinon par nom de fichier et par « name: » ; plusieurs notes de ce nom : celles
+    du dossier de la note qui cite si elle en a, sinon toutes ; partages : {(note, cible): nombre de notes de ce nom}
+    pour ce dernier cas. Écart voulu avec resoudre_remplace (nom de fichier, PUIS name:) : un lien ne doit en perdre
+    aucune. Tus : les liens entre `…`, dans un bloc ``` ou ~~~, avec « … », web, ou hors du dossier ; un
+    sous-dossier qui est un lien symbolique vers ailleurs donne des « ? » pour ses [x](y.md). Une ligne qui
+    ressemble à un secret n'est pas lue, une description qui y ressemble n'est pas gardée."""
+    toutes = notes(racine)
+    rels = {p: str(p.relative_to(racine)) for p in toutes}
+    par_chemin = {(r[:-3] if r.endswith(".md") else r): r for r in rels.values()}
+    par_fichier, par_nom = collections.defaultdict(set), collections.defaultdict(set)
+    lignes_de, descriptions = {}, {}
+    for p in toutes:
+        par_fichier[p.stem].add(rels[p])
+        try:
+            lignes_de[p] = p.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue  # note illisible : sans liens
+        entete, _ = lire_entete(lignes_de[p])
+        if entete.get("name"):
+            par_nom[entete["name"]].add(rels[p])
+        d = entete.get("description", "").strip().strip("'\"")
+        if d and not motif_secret(d):
+            descriptions[rels[p]] = d
+
+    def resoudre(nom: str, source: str | None = None) -> set[str]:
+        nom = nom.strip()
+        nom = nom[:-3] if nom.endswith(".md") else nom
+        if "/" in nom:
+            return {par_chemin[nom]} - {source} if nom in par_chemin else set()
+        vers = (par_fichier.get(nom, set()) | par_nom.get(nom, set())) - {source}
+        if source:
+            proches_ = {v for v in vers if str(Path(v).parent) == str(Path(source).parent)}
+            vers = proches_ or vers
+        return vers
+
+    sortants: dict[str, list] = {r: [] for r in rels.values()}
+    partages: dict[tuple[str, str], int] = {}
+    base_ = racine.resolve()
+    for p, lignes in lignes_de.items():
+        rel = rels[p]
+        bloc = None  # clôture du bloc de code en cours (``` ou ~~~) : « if [[ -f x ]] » n'est pas un lien
+        for n, l in enumerate(lignes, start=1):
+            debut = l.lstrip()[:3]
+            if debut in ("```", "~~~"):
+                bloc = None if bloc == debut else (bloc or debut)
+                continue
+            if bloc or ("[[" not in l and "](" not in l) or motif_secret(l):
+                continue  # sans lien : rien à lire (le filtre de secrets, coûteux, seulement sur les lignes à liens)
+            code_ = [c.span() for c in re.finditer(r"`[^`]*`", l)]  # « `[[nom]]` » montre la syntaxe : pas un lien
+            for m in RENVOI_LIEN.finditer(l):
+                nom = m.group(1).strip()
+                if nom and "…" not in nom and not any(a <= m.start() < b for a, b in code_):
+                    vers = resoudre(nom, rel)
+                    if vers:
+                        sortants[rel] += [(n, "lien", v) for v in sorted(vers)]
+                        if len(vers) > 1:
+                            partages.update({(rel, v): len(vers) for v in vers})
+                    elif nom not in (rel, Path(rel).stem):
+                        sortants[rel].append((n, "lien", "?" + nom))
+            for m in RENVOI_INDEX.finditer(l):
+                f = m.group(1)
+                if "://" in f or any(a <= m.start() < b for a, b in code_):
+                    continue  # adresse web, ou syntaxe montrée entre `…`
+                cible = (p.parent / f).resolve()
+                if not cible.is_relative_to(base_):
+                    continue  # fichier hors du dossier mémoire : pas une note
+                cr = str(cible.relative_to(base_))
+                if cr != rel:
+                    sortants[rel].append((n, "lien", cr if cr in sortants else "?" + f))
+    for nouvelle, ancienne in resoudre_remplace(racine):  # 2e lecture du dossier : une note a pu changer entre-temps
+        sortants.setdefault(nouvelle, []).append((0, "remplace", ancienne))
+    for rel in sortants:
+        sortants[rel] = sorted(set(sortants[rel]))
+    return sortants, descriptions, resoudre, partages
+
+
+def _entrants(sortants: dict) -> dict[str, list]:
+    """{note: [(note qui la cite, ligne, genre)]}."""
+    entrants = collections.defaultdict(list)
+    for source, lst in sortants.items():
+        for n, genre, cible in lst:
+            if not cible.startswith("?"):
+                entrants[cible].append((source, n, genre))
+    return entrants
+
+
+def _est_index(rel: str) -> bool:
+    return Path(rel).name == "MEMORY.md"
+
+
+def notes_liees(racine: Path, note: str, archives: bool = False) -> list[str]:
+    """Notes liées à cette note, dans un sens ou dans l'autre : d'abord celles qu'elle cite, dans l'ordre du texte,
+    puis celles qui la citent ; sans l'index MEMORY.md, sans archive/ (sauf archives=True)."""
+    sortants, _, _, _ = graphe_liens(racine)
+    entrants = _entrants(sortants)
+    vues = [c for _, g, c in sorted(sortants.get(note, []), key=lambda x: x[0]) if g == "lien"]
+    vues += [s for s, _, _ in sorted(entrants.get(note, []), key=lambda x: (x[0], x[1]))]
+    vues += [c for _, g, c in sortants.get(note, []) if g == "remplace"]
+    vues += [s for s, _, g in entrants.get(note, []) if g == "remplace"]
+    return list(dict.fromkeys(v for v in vues if not v.startswith("?") and v != note and not _est_index(v)
+                              and (archives or not v.startswith("archive/")) and (racine / v).is_file()))
+
+
+def montrer_liens(racine: Path, cible: str, niveaux: int = 1, archives: bool = False) -> int:
+    """mem liens : les notes que cette note cite, celles qui la citent, ses remplacements, et sur demande le
+    2e niveau. cible : project/x.md, project/x, x (nom de fichier ou name:), avec ou sans « :ligne »."""
+    sortants, descriptions, resoudre, partages = graphe_liens(racine)
+    nom = re.sub(r":\d+$", "", cible.strip()).removeprefix("./")
+    if nom in sortants:
+        trouvees = {nom}
+    else:
+        trouvees = resoudre(nom)
+    if not trouvees:
+        print(tr(f"mem : aucune note « {nom} » dans {racine}", f"mem: no note \"{nom}\" in {racine}"), file=sys.stderr)
+        return 1
+    if len(trouvees) > 1:
+        print(tr(f"mem : plusieurs notes « {nom} » : {', '.join(sorted(trouvees))} ; donner le chemin",
+                 f"mem: several notes \"{nom}\": {', '.join(sorted(trouvees))}; give the path"), file=sys.stderr)
+        return 2
+    note = trouvees.pop()
+    entrants = _entrants(sortants)
+
+    def d(rel: str) -> str:
+        t = descriptions.get(rel, "")
+        if len(t) > LIENS_DESCRIPTION_MAX:
+            t = t[:LIENS_DESCRIPTION_MAX - 1].rstrip() + "…"
+        return f" — {t}" if t else ""
+
+    print(note + d(note))
+    cites = [(n, c) for n, g, c in sortants[note] if g == "lien"]
+    premiere: dict[str, int] = {}
+    for n, c in sorted(cites):
+        premiere.setdefault(c, n)
+    print(tr(f"Cite ({len(premiere)}) :", f"Cites ({len(premiere)}):"))
+    for c, n in premiere.items():
+        if c.startswith("?"):
+            print(tr(f"  {c[1:]}  (ligne {n}) — aucune note de ce nom", f"  {c[1:]}  (line {n}) — no note by that name"))
+        else:
+            k = partages.get((note, c))
+            print(tr(f"  {c}  (ligne {n})", f"  {c}  (line {n})")
+                  + (tr(f" (nom partagé : {k} notes)", f" (shared name: {k} notes)") if k else "") + d(c))
+    if not premiere:
+        print(tr("  rien", "  nothing"))
+    venant = collections.OrderedDict()
+    for s, n, g in sorted(entrants.get(note, [])):
+        if g == "lien":
+            venant.setdefault(s, n)
+    index = [(s, n) for s, n in venant.items() if _est_index(s)]
+    archivees = [s for s in venant if s.startswith("archive/") and not _est_index(s)]
+    montrees = [(s, n) for s, n in venant.items() if not _est_index(s) and (archives or s not in archivees)]
+    print(tr(f"Citée par ({len(montrees)}) :", f"Cited by ({len(montrees)}):"))
+    for s, n in montrees:
+        print(f"  {s}:{n}" + d(s))
+    if not montrees:
+        print(tr("  rien", "  nothing"))
+    if archivees and not archives:
+        print(tr(f"  (+{len(archivees)} dans archive/ : ajouter --archives)",
+                 f"  (+{len(archivees)} in archive/: add --archives)"))
+    for s, n in index:
+        print(tr(f"Dans l'index : {s}:{n}", f"In the index: {s}:{n}"))
+    remplace = sorted(c for _, g, c in sortants[note] if g == "remplace")
+    remplacee_par = sorted(s for s, _, g in entrants.get(note, []) if g == "remplace")
+    if remplace:
+        print(tr("Remplace : ", "Replaces: ") + ", ".join(remplace))
+    if remplacee_par:
+        print(tr("Remplacée par : ", "Replaced by: ") + ", ".join(remplacee_par))
+    if niveaux >= 2:
+        def voisines(rel: str) -> list[str]:
+            v = [c for _, _, c in sortants.get(rel, [])] + [s for s, _, _ in entrants.get(rel, [])]
+            return [x for x in dict.fromkeys(v) if not x.startswith("?") and not _est_index(x)
+                    and (archives or not x.startswith("archive/"))]
+
+        premier_niveau = voisines(note)
+        deuxieme: dict[str, str] = {}
+        for v in premier_niveau:
+            for w in voisines(v):
+                if w != note and w not in premier_niveau:
+                    deuxieme.setdefault(w, v)
+        print(tr(f"Au 2e niveau ({len(deuxieme)}) :", f"Second level ({len(deuxieme)}):"))
+        for w, v in deuxieme.items():
+            print(f"  {w}" + d(w) + tr(f"  (par {v})", f"  (via {v})"))
+        if not deuxieme:
+            print(tr("  rien", "  nothing"))
+    return 0
+
+
 def perimes(racine: Path, depots: list[Path] | None = None, n: int = 30, dans: str | None = None) -> int:
     """Notes qui renvoient à ce qui n'existe plus ici : chemin local, fichier du dépôt ou de la mémoire, commit,
     note de l'index. Code 1 s'il y en a. Ce qui vit ailleurs (VPS, VM, branche non récupérée) sort aussi :
@@ -2793,6 +3002,75 @@ def _selftest() -> int:
             cas(tr("perimes : section « remplacée ou archivée » affichée, code 1",
                    "stale: « replaced or archived » section shown, code 1"),
                 rc == 1 and tr("remplacée par project/neuve.md", "replaced by project/neuve.md") in out.getvalue())
+            # mem liens (P320) : cite, citée par, archives à part, index, remplacements, syntaxe entre `…` et web tues.
+            (mp / "project" / "code.md").write_text(
+                "---\nname: code\ndescription: syntaxe\n---\n- `[[ancienne]]` [[absente]] [[a…]] [w](https://a.b/c.md)"
+                " [h](../../hors.md) [l](lit.md)\n```bash\nif [[ -f x ]]; then [[faux]]; fi\n```\n- après [[double]]\n",
+                encoding="utf-8")
+            (mp / "team").mkdir()
+            (mp / "team" / "double.md").write_text("---\nname: double-t\n---\n- x\n", encoding="utf-8")
+            sortants, _, _, partages = graphe_liens(mp)
+            cas(tr("liens : [[…]] et [x](y.md) relatifs suivis ; `…`, web, hors dossier et « … » tus",
+                   "links: [[…]] and relative [x](y.md) followed; `…`, web, outside folder and « … » ignored"),
+                sortants["project/code.md"] == [(5, "lien", "?absente"), (5, "lien", "project/lit.md"),
+                                                (9, "lien", "project/double.md")]
+                and sortants["project/lit.md"] == [(4, "lien", "archive/rangee.md"), (4, "lien", "project/ancienne.md"),
+                                                   (5, "lien", "project/double.md"), (5, "lien", "project/neuve.md")]
+                and (0, "remplace", "project/ancienne.md") in sortants["project/neuve.md"])
+            cas(tr("liens : notes liées (sans archive ni index), dans l'ordre du texte puis les entrantes",
+                   "links: linked notes (no archive, no index), in text order then incoming"),
+                notes_liees(mp, "project/lit.md") == ["project/ancienne.md", "project/double.md", "project/neuve.md",
+                                                       "project/code.md"])
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                rc = montrer_liens(mp, "ancienne")
+            sortie = out.getvalue()
+            cas(tr("liens : citée par, archive comptée à part, index, remplacée par",
+                   "links: cited by, archive counted apart, index, replaced by"),
+                rc == 0 and "project/lit.md:4" in sortie and "project/neuve.md:5" in sortie
+                and "archive/rangee.md" not in sortie and tr("(+1 dans archive/", "(+1 in archive/") in sortie
+                and "MEMORY.md:1" in sortie
+                and tr("Remplacée par : project/neuve.md", "Replaced by: project/neuve.md") in sortie)
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                rc_double, rc_absente = montrer_liens(mp, "double"), montrer_liens(mp, "nulle-part")
+                rc2 = montrer_liens(mp, "project/code.md:5", niveaux=2, archives=True)
+            cas(tr("liens : nom partagé = code 2, note absente = code 1, 2e niveau",
+                   "links: shared name = code 2, missing note = code 1, second level"),
+                rc_double == 2 and rc_absente == 1 and rc2 == 0
+                and "project/neuve.md  (" in out.getvalue().split(tr("Au 2e niveau", "Second level"))[1])
+            # [[x]] de plusieurs dossiers (aucun dans celui de la note) : toutes, marquées « nom partagé ».
+            (mp / "team" / "cite.md").write_text("---\nname: cite\n---\n- [[double]]\n", encoding="utf-8")
+            sortants, _, _, partages = graphe_liens(mp)
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                montrer_liens(mp, "team/cite.md")
+            cas(tr("liens : bloc ``` tu ; le même dossier d'abord, sans « nom partagé »",
+                   "links: ``` block ignored; same folder first, no « shared name »"),
+                not any(c in ("?faux", "?-f x ") for _, _, c in sortants["project/code.md"])
+                and sortants["team/cite.md"] == [(4, "lien", "team/double.md")]
+                and partages == {} and tr("nom partagé", "shared name") not in out.getvalue())
+            (mp / "team" / "cite.md").write_text("---\nname: cite\n---\n- [[ancienne]] [[rangee]]\n", encoding="utf-8")
+            (mp / "archive" / "ancienne.md").write_text("---\nname: ancienne-a\n---\n- x\n", encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                montrer_liens(mp, "team/cite.md")
+            cas(tr("liens : nom partagé (2 notes) affiché", "links: shared name (2 notes) shown"),
+                tr("(nom partagé : 2 notes)", "(shared name: 2 notes)") in out.getvalue())
+            (mp / "archive" / "ancienne.md").unlink()
+            # n1 d'agt-revue : remplace: vers une note disparue ou depuis une note hors de notes() : ni KeyError,
+            # ni note disparue dans « Liée à ».
+            vrai_remplace = resoudre_remplace
+            globals()["resoudre_remplace"] = lambda r: [(".cache/hors.md", "project/lit.md"),
+                                                        ("project/lit.md", "project/disparue.md")]
+            try:
+                liees_n1 = notes_liees(mp, "project/lit.md")
+                n1_ok = "project/disparue.md" not in liees_n1 and ".cache/hors.md" not in liees_n1
+            except Exception:  # noqa: BLE001
+                n1_ok = False
+            finally:
+                globals()["resoudre_remplace"] = vrai_remplace
+            cas(tr("liens : remplace: depuis une note hors de notes() ou vers une note disparue, sans erreur",
+                   "links: remplace: from a note outside notes() or to a vanished note, no error"), n1_ok)
+            for f in ("project/code.md", "team/cite.md", "team/double.md"):
+                (mp / f).unlink()
+            (mp / "team").rmdir()
             pt = Path(tmp) / "pt.md"
             pt.write_text("## POINT DE REPRISE 14/11 10h00\n- journal : ~/nexiste-pas-mem-selftest/j.log\n", encoding="utf-8")
             with contextlib.redirect_stdout(io.StringIO()) as out:
@@ -3041,6 +3319,20 @@ def _selftest() -> int:
                 cas(tr("voir sans :ligne refusé proprement", "show without :line refused cleanly"), False)
             except SystemExit:
                 cas(tr("voir sans :ligne refusé proprement", "show without :line refused cleanly"), True)
+            (racine / "project" / "liee-a.md").write_text("---\nname: liee-a\n---\n- règle, voir [[liee-b]]\n",
+                                                         encoding="utf-8")
+            (racine / "project" / "liee-b.md").write_text("---\nname: liee-b\n---\n- décision\n", encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                rc_a = voir(racine, base, "project/liee-a.md:4")
+                sortie_a = out.getvalue()
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                rc_b = voir(racine, base, "project/liee-b.md:4")
+                sortie_b = out.getvalue()
+            cas(tr("voir : « Liée à » dans les deux sens", "show: « Linked to » both ways"),
+                rc_a == 0 and rc_b == 0 and tr("Liée à : project/liee-b.md", "Linked to: project/liee-b.md") in sortie_a
+                and tr("Liée à : project/liee-a.md", "Linked to: project/liee-a.md") in sortie_b)
+            for f in ("liee-a.md", "liee-b.md"):
+                (racine / "project" / f).unlink()
             with contextlib.redirect_stderr(io.StringIO()) as err:
                 cas(tr("voir : passage absent = code 1 et avis sur stderr",
                        "show: missing passage = code 1 and a notice on stderr"),
@@ -3923,7 +4215,7 @@ def retrouver(args) -> int:
 
 COMMANDES_EN = {"search": "chercher", "show": "voir", "add": "ajouter", "neighbors": "voisins",
                 "index": "indexer", "status": "etat", "stale": "perimes", "duplicates": "doublons",
-                "handover": "point", "check-loss": "verifier-perte", "recall": "retrouver"}
+                "handover": "point", "check-loss": "verifier-perte", "recall": "retrouver", "links": "liens"}
 # « synthesize » n'y est pas : « mem synthese|synthesize » passe la main avant argparse (voir main)
 
 
@@ -3997,6 +4289,14 @@ def main(argv=None) -> int:
     v = commande(sub, "voir", "show", parents=[commun],
                        help=tr("montrer un passage dans son contexte", "show a passage in context"))
     v.add_argument("cible", metavar=tr("fichier:ligne", "file:line"))
+    li = commande(sub, "liens", "links", parents=[commun],
+                  help=tr("notes qu'une note cite, et celles qui la citent", "notes a note cites, and those citing it"))
+    li.add_argument("note", help=tr("project/x.md, project/x ou x (nom de fichier ou name:)",
+                                    "project/x.md, project/x or x (file name or name:)"))
+    li.add_argument(*deux_noms("--niveaux", "--depth"), dest="niveaux", type=int, choices=[1, 2], default=1,
+                    help=tr("2 : aussi les notes liées aux notes liées", "2: also the notes linked to the linked notes"))
+    li.add_argument("--archives", action="store_true", help=tr("compter aussi les notes de archive/",
+                                                               "count the notes in archive/ too"))
     a = commande(sub, "ajouter", "add", parents=[commun],
                        help=tr("ajouter une note (texte sur l'entrée standard)", "add a note (text on standard input)"))
     a.add_argument("--type", required=True, choices=["user", "feedback", "project", "reference"])
@@ -4163,6 +4463,8 @@ def main(argv=None) -> int:
                                     reclasse=not args.vite, dans=dans), autre)
     elif args.cmd == "voir":
         return voir(racine, base, args.cible)
+    elif args.cmd == "liens":
+        return montrer_liens(racine, args.note, args.niveaux, args.archives)
     elif args.cmd == "ajouter":
         print(ajouter(racine, args.type, args.titre, sys.stdin.read(), base, args.quand_meme))
     elif args.cmd == "voisins":

@@ -61,7 +61,9 @@ mem search --in project/ "relay"             # only this subfolder (or one note:
 mem search --json "relay" | jq -r .ref      # one JSON line per result, for scripts (also: recall, code)
 mem search "backup last week"               # a date in the question (November 12, the 12th of November, end of October,
                                              # 3 weeks ago, 12/11…) brings up what was written at that time
-mem show project/deploiement.md:12           # show a passage in context
+mem show project/deploiement.md:12           # show a passage in context, ending with « Linked to: … »
+mem links project/deploiement.md             # notes it cites ([[name]], [title](x.md)), notes citing it, its index line,
+                                             # replacements; --depth 2 for the notes linked to those (search ranking unchanged)
 mem add --type feedback "title" < text       # add a note
 mem status                                   # notes, passages, lines withheld as secrets
 mem duplicates                               # notes that repeat or contradict each other (by meaning), with the date of each passage
