@@ -61,7 +61,9 @@ mem search --json "relay" | jq -r .ref      # one JSON line per result, for scri
 mem show project/deploiement.md:12           # show a passage in context
 mem add --type feedback "title" < text       # add a note
 mem status                                   # notes, passages, lines withheld as secrets
-mem duplicates                               # notes that repeat or contradict each other (by meaning)
+mem duplicates                               # notes that repeat or contradict each other (by meaning), with the date of each passage
+                                             # a newer note can say « remplace: old-file-name » (no .md) in its header:
+                                             # mem search then lists the old one after it, marked « replaced by … »
 mem neighbors project/x.md                   # notes that already say what x.md says (hook: integration/mem-voisins-hook.py)
 mem stale                                    # dead references: path, file, commit, index entry
 mem bench questions.tsv                      # top 1, top 3, MRR on your own questions

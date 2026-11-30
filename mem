@@ -40,6 +40,10 @@ Dates : une question qui nomme une date ou une période (« le 12/11 », « le 3
 « fin octobre », « entre le 10/11 et le 15/11 », « hier », « la semaine dernière », « avant le 20/11 »)
 fait remonter les passages écrits pendant cette période, archives comprises, sans écarter les autres ;
 --depuis désactive cette lecture. Règles seulement, sans modèle.
+Note remplacée : « remplace: nom-de-l-ancienne » (le nom du FICHIER, sans .md, pas son « name: » ; plusieurs :
+sur la même ligne, séparés par des virgules ; une liste YAML sur plusieurs lignes est ignorée) dans l'en-tête de la
+nouvelle note fait passer l'ancienne derrière dans mem chercher, marquée « remplacée par … » ; mem doublons
+montre la date de chaque passage et la plus récente (la valeur énoncée le plus tard est la valeur courante).
 """
 
 # ruff: noqa: E741
@@ -214,6 +218,7 @@ SENS_LOT, SENS_DELAI = 32, 60  # passages par requête ; secondes
 K_RRF, POIDS_SENS = 60, 0.5  # fusion des deux classements : Σ poids / (K_RRF + rang)
 POIDS_TITRE = 2.0  # bm25 : texte ×1, titre ×POIDS_TITRE
 POIDS_DESCRIPTION = 1.5  # passage de description (ligne 1 d'une note avec en-tête)
+FACTEUR_REMPLACEE = 3  # rang d'une note remplacée (« remplace: » d'une autre note) multiplié par ce facteur
 AGE_JOURNAL, FACTEUR_JOURNAL = 14, 0.6  # passage d'une note à POINT DE REPRISE plus vieux que AGE_JOURNAL jours
 # Reclassement : Qwen3-Reranker-4B par llama-server (ou l'ancien node-llama-cpp), seul juge de l'ordre des K_RECLASSE premiers passages
 # (banc privé de 200 questions : MRR 0,64 → 0,73 ; banc de 50 : 0,71 → 0,76 ; mesures du 22/11/2026, llama-server).
@@ -747,6 +752,7 @@ def indexer(racine: Path, base: Path, si_perime: bool = False) -> tuple[int, int
                 CREATE TABLE refus(fichier TEXT, ligne INTEGER, motif TEXT);
                 CREATE TABLE info(cle TEXT PRIMARY KEY, valeur TEXT);
                 CREATE TABLE journaux(fichier TEXT PRIMARY KEY);
+                CREATE TABLE remplacements(nouvelle TEXT, ancienne TEXT);
                 """
             )
             total = 0
@@ -758,6 +764,12 @@ def indexer(racine: Path, base: Path, si_perime: bool = False) -> tuple[int, int
                     passages,
                 )
                 con.executemany("INSERT INTO refus VALUES (?,?,?)", refus)
+                if not MODE_CODE:  # « remplace: a, b » : la note dit qu'elle remplace a et b
+                    entete, _ = lire_entete(chemin.read_text(encoding="utf-8", errors="replace").splitlines())
+                    anciennes = {Path(a.strip().strip("[]\"'")).stem for a in entete.get("remplace", "").split(",")}
+                    rel = str(chemin.relative_to(racine))
+                    con.executemany("INSERT INTO remplacements VALUES (?, ?)",
+                                    [(rel, a) for a in sorted(anciennes) if a and a != chemin.stem])
                 if any("POINT DE REPRISE" in p[5].upper() for p in passages):  # note-journal (état daté)
                     con.execute("INSERT INTO journaux VALUES (?)", (str(chemin.relative_to(racine)),))
                 total += len(passages)
@@ -1004,7 +1016,7 @@ def chercher(racine: Path, base: Path, mots: str, n=5, type_=None, depuis=None, 
                         break
             if reclasse:
                 resultats = reclasser(mots, resultats)
-            return resultats[:n]
+            return apres_remplacements(base, resultats)[:n]
     if dans and dans.startswith("archive"):
         archives = True
     termes = termes_de(mots)
@@ -1090,7 +1102,50 @@ def chercher(racine: Path, base: Path, mots: str, n=5, type_=None, depuis=None, 
                 break
     if reclasse:
         resultats = reclasser(mots, resultats)
-    return resultats[:n]
+    return (apres_remplacements(base, resultats) if periode else resultats)[:n]
+
+
+def apres_remplacements(base: Path, resultats: list) -> list:
+    """Une note remplacée (« remplace: » d'une autre note) passe derrière : rang × FACTEUR_REMPLACEE, et toujours
+    après la note qui la remplace si celle-ci est dans la liste ; son titre dit par quelle note."""
+    try:
+        con = sqlite3.connect(f"file:{base}?mode=ro", uri=True)
+        try:
+            paires = con.execute("SELECT nouvelle, ancienne FROM remplacements").fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return resultats
+    if not paires or not resultats:
+        return resultats
+    par = {}
+    for nouvelle, ancienne in paires:
+        par.setdefault(ancienne, nouvelle)
+    rang_de = {}
+    for i, r in enumerate(resultats):
+        rang_de.setdefault(r[0], i)
+
+    def cle_de(i: int, vus: frozenset) -> float:
+        # Clé calculée sur la clé de la note qui remplace (pas sur son rang d'origine) : dans une chaîne
+        # a remplace b, b remplace c, c reste après b. vus : garde contre les cycles (a <-> b).
+        f = resultats[i][0]
+        nouvelle = par.get(Path(f).stem)
+        if not nouvelle or nouvelle == f:
+            return i + 1
+        cle = (i + 1) * FACTEUR_REMPLACEE
+        j = rang_de.get(nouvelle)
+        if j is not None and nouvelle not in vus:
+            cle = max(cle, cle_de(j, vus | {f}))
+        return cle + 0.5
+
+    cles, sortie = [], []
+    for i, r in enumerate(resultats):
+        nouvelle = par.get(Path(r[0]).stem)
+        if nouvelle and nouvelle != r[0]:
+            r = (r[0], r[1], r[2], r[3], r[4] + tr(f" (remplacée par {nouvelle})", f" (replaced by {nouvelle})"), *r[5:])
+        cles.append(cle_de(i, frozenset({r[0]})))
+        sortie.append(r)
+    return [r for _, r in sorted(zip(cles, sortie), key=lambda x: x[0])]
 
 
 def reclassement_actif() -> bool:
@@ -1474,7 +1529,7 @@ def passages_compares(con, base: Path) -> list:
     """Passages qu'on compare pour les doublons : hors archives et MEMORY.md, assez longs, avec vecteur."""
     con.execute("ATTACH DATABASE ? AS c", (f"file:{base_sens(base)}?mode=ro",))
     return [r for r in con.execute(
-        "SELECT p.fichier, p.ligne, p.texte, c.v.v FROM passages p JOIN sens s ON s.rowid = p.rowid "
+        "SELECT p.fichier, p.ligne, p.texte, c.v.v, p.date FROM passages p JOIN sens s ON s.rowid = p.rowid "
         "JOIN c.v ON c.v.h = s.h WHERE p.type NOT IN ('archive', 'index')")
         if len(r[2]) >= DOUBLONS_MIN and Path(r[0]).name != "MEMORY.md"]
 
@@ -1553,6 +1608,10 @@ def doublons(racine: Path, base: Path, seuil: float = DOUBLONS_SEUIL, n: int = 2
         clause, args = filtre_dans(dans, "p.fichier")
         total = sum(Path(f).name != "MEMORY.md" for (f,) in con.execute(
             "SELECT p.fichier FROM passages p WHERE p.type NOT IN ('archive', 'index')" + clause, args))
+        try:
+            tranchees = {(nv, anc) for nv, anc in con.execute("SELECT nouvelle, ancienne FROM remplacements")}
+        except sqlite3.Error:
+            tranchees = set()
     finally:
         con.close()
     if not lignes:
@@ -1560,6 +1619,9 @@ def doublons(racine: Path, base: Path, seuil: float = DOUBLONS_SEUIL, n: int = 2
         return 0
     m = np.frombuffer(b"".join(r[3] for r in lignes), dtype=np.float32).reshape(len(lignes), -1)
     paires = paires_proches([r[0] for r in lignes], m, seuil)
+    reglees = {k for k in paires if (k[0], Path(k[1]).stem) in tranchees or (k[1], Path(k[0]).stem) in tranchees}
+    for k in reglees:  # « remplace: » : la paire est déjà tranchée
+        del paires[k]
     ordre = sorted(paires.items(), key=lambda kv: (-len(kv[1]), -kv[1][0][0]))
     sans = total - len(lignes)
     print(tr(f"{len(paires)} paire(s) de notes proches (seuil {seuil:.2f} ; {len(lignes)} passages comparés"
@@ -1577,14 +1639,30 @@ def doublons(racine: Path, base: Path, seuil: float = DOUBLONS_SEUIL, n: int = 2
             i, j = j, i
         print(tr(f"\n{len(liste)} passage(s), jusqu'à {cos:.2f}  {fa}  ↔  {fb}",
                  f"\n{len(liste)} passage(s), up to {cos:.2f}  {fa}  ↔  {fb}"))
-        print(f"    {fa}:{lignes[i][1]}  {court(lignes[i][2])}")
-        print(f"    {fb}:{lignes[j][1]}  {court(lignes[j][2])}")
+        da, db = lignes[i][4] or "", lignes[j][4] or ""
+        # Date écrite en tête du passage, ou seulement déduite (titre de section, dernière écriture de la note).
+        ecrite_a = date_du_passage(lignes[i][2], da or dt.date.today().isoformat()) is not None
+        ecrite_b = date_du_passage(lignes[j][2], db or dt.date.today().isoformat()) is not None
+        deduite = tr(", déduite", ", inferred")
+        print(f"    {fa}:{lignes[i][1]}  [{da}{'' if ecrite_a else deduite}]  {court(lignes[i][2])}")
+        print(f"    {fb}:{lignes[j][1]}  [{db}{'' if ecrite_b else deduite}]  {court(lignes[j][2])}")
+        if da != db:  # la valeur énoncée le plus tard est la valeur courante ; l'autre est un état antérieur
+            recente = fa if da > db else fb
+            print(tr(f"    → plus récent : {recente} ({max(da, db)})", f"    → more recent: {recente} ({max(da, db)})")
+                  + ("" if ecrite_a and ecrite_b else tr(" ; date déduite : à vérifier", "; inferred date: check it")))
+        else:
+            print(tr("    → même date : la date ne départage pas", "    → same date: the date does not decide"))
     if len(ordre) > n:
         print(tr(f"\n… {len(ordre) - n} autre(s) paire(s) : --n {len(ordre)}",
                  f"\n… {len(ordre) - n} more pair(s): --n {len(ordre)}"))
     if ordre:
-        print(tr("\nÀ trancher note par note : fusionner (garder la plus juste), ou corriger celle qui contredit.",
-                 "\nDecide note by note: merge (keep the most accurate one), or fix the one that contradicts."))
+        print(tr("\nÀ trancher note par note : fusionner (garder la plus juste), corriger celle qui contredit, ou, si la plus "
+                 "récente remplace l'autre, « remplace: <nom du fichier de l'ancienne, sans .md> » dans son en-tête.",
+                 "\nDecide note by note: merge (keep the most accurate one), fix the one that contradicts, or, if the more "
+                 "recent one replaces the other, « remplace: <old note file name, without .md> » in its header."))
+    if reglees:
+        print(tr(f"({len(reglees)} paire(s) déjà tranchée(s) par « remplace: », non montrée(s))",
+                 f"({len(reglees)} pair(s) already settled by « remplace: », not shown)"))
     return 0
 
 
@@ -2218,6 +2296,45 @@ def selftest() -> int:
             cas(tr("chercher --dans inexistant : None (refusé par la ligne de commande)",
                "search --in missing: None (refused by the command line)"),
                 normaliser_dans(racine, "nulle-part") is None and normaliser_dans(racine, "/etc") is None)
+            # « remplace: » : l'ancienne note passe derrière la nouvelle, marquée ; sans ce champ, rien ne change.
+            ancienne, nouvelle = racine / "project" / "cle-ancienne.md", racine / "project" / "cle-nouvelle.md"
+            ancienne.write_text("---\nname: cle-ancienne\nmetadata:\n  type: project\n---\n\n"
+                                "zorglub clé relais : à révoquer, zorglub zorglub relais\n", encoding="utf-8")
+            nouvelle.write_text("---\nname: cle-nouvelle\nremplace: cle-ancienne\nmetadata:\n  type: project\n---\n\n"
+                                "zorglub clé : révoquée le 03/10\n", encoding="utf-8")
+            res = chercher(racine, base, "zorglub relais", n=5)
+            fichiers = [r[0] for r in res]
+            cas(tr("remplace: la note remplacée passe derrière celle qui la remplace, marquée",
+                   "remplace: the replaced note goes after the one replacing it, marked"),
+                "project/cle-nouvelle.md" in fichiers and "project/cle-ancienne.md" in fichiers
+                and fichiers.index("project/cle-nouvelle.md") < fichiers.index("project/cle-ancienne.md")
+                and any("project/cle-nouvelle.md" in r[4] for r in res if r[0] == "project/cle-ancienne.md"))
+            nouvelle.write_text("---\nname: cle-nouvelle\nmetadata:\n  type: project\n---\n\nzorglub clé : révoquée le 03/10\n",
+                                encoding="utf-8")
+            res = chercher(racine, base, "zorglub relais", n=5)
+            cas(tr("remplace: sans le champ, ordre et titres inchangés", "remplace: without the field, order and titles unchanged"),
+                res and res[0][0] == "project/cle-ancienne.md" and not any("remplacée" in r[4] for r in res))
+            ancienne.unlink()
+            nouvelle.unlink()
+            # Chaîne (a remplace b, b remplace c) et cycle : chaque ancienne reste après celle qui la remplace.
+            base_ch = racine / "chaine.sqlite"
+            con_ch = sqlite3.connect(base_ch)
+            con_ch.execute("CREATE TABLE remplacements(nouvelle TEXT, ancienne TEXT)")
+            con_ch.executemany("INSERT INTO remplacements VALUES (?, ?)", [("p/a.md", "b"), ("p/b.md", "c"),
+                                                                            ("p/m.md", "n"), ("p/n.md", "m")])
+            con_ch.commit()
+            con_ch.close()
+            entree = [(f"p/{x}.md", 1, 0.0, "", x) for x in ("c", "b", "a", "x", "y", "z", "w", "v")]
+            ordre = [r[0][2:-3] for r in apres_remplacements(base_ch, entree)]
+            cas(tr("remplace: chaîne a > b > c, c reste après b et b après a",
+                   "remplace: chain a > b > c, c stays after b and b after a"),
+                ordre.index("a") < ordre.index("b") < ordre.index("c") and ordre.index("c") > ordre.index("x")
+                and sorted(ordre) == sorted(r[4] for r in entree))
+            entree = [(f"p/{x}.md", 1, 0.0, "", x) for x in ("m", "n", "x", "y", "z", "w", "v")]
+            ordre = [r[0][2:-3] for r in apres_remplacements(base_ch, entree)]
+            cas(tr("remplace: cycle m <-> n, les deux reculent sans planter", "remplace: cycle m <-> n, both move back, no crash"),
+                ordre[:2] == ["x", "y"] and sorted(ordre) == sorted(r[4] for r in entree))
+            base_ch.unlink()
             try:
                 voir(racine, base, "project/pieges.md")
                 cas(tr("voir sans :ligne refusé proprement", "show without :line refused cleanly"), False)

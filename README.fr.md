@@ -66,7 +66,9 @@ mem chercher --json "relais" | jq -r .ref   # une ligne JSON par résultat, pour
 mem voir project/deploiement.md:12
 mem ajouter --type feedback "titre" < texte
 mem etat                                     # notes, passages, lignes écartées comme secrets
-mem doublons                                 # notes qui se répètent ou se contredisent (par le sens)
+mem doublons                                 # notes qui se répètent ou se contredisent (par le sens), avec la date de chaque passage
+                                             # une note plus récente peut dire « remplace: nom-du-fichier-ancien » (sans .md) en tête :
+                                             # mem chercher montre alors l'ancienne après elle, marquée « remplacée par … »
 mem voisins project/x.md                     # notes qui disent déjà ce que dit x.md (hook : integration/mem-voisins-hook.py)
 mem perimes                                  # renvois morts : chemin, fichier, commit, note de l'index
 mem bench questions.tsv                      # top 1, top 3, MRR sur vos propres questions
