@@ -11,7 +11,9 @@ comptée dans `mem etat`, sans son contenu.
     mem voir fichier:ligne
     mem ajouter --type project "titre" < texte
     mem indexer | mem etat
-    mem perimes [--depot D] [--dans project/]   (renvois morts : chemin, fichier, commit, note de l'index)
+    mem perimes [--depot D] [--dans project/]   (renvois morts : chemin, fichier, commit, note de l'index ;
+                                                 renvois vers une note remplacée ou archivée ; lignes qui
+                                                 ressemblent à un secret non contrôlées)
     mem voisins NOTE   (notes qui disent déjà la même chose ; code 1 s'il y en a)
     mem doublons [--seuil 0.88] [--dans feedback/]   (notes qui se répètent ou se contredisent)
     mem selftest   (lignes pièges du filtre de secrets et des commandes, dans une mémoire jetable)
@@ -40,7 +42,8 @@ Dates : une question qui nomme une date ou une période (« le 12/11 », « le 3
 « fin octobre », « entre le 10/11 et le 15/11 », « hier », « la semaine dernière », « avant le 20/11 »)
 fait remonter les passages écrits pendant cette période, archives comprises, sans écarter les autres ;
 --depuis désactive cette lecture. Règles seulement, sans modèle.
-Note remplacée : « remplace: nom-de-l-ancienne » (le nom du FICHIER, sans .md, pas son « name: » ; plusieurs :
+Note remplacée : « remplace: nom-de-l-ancienne » (le nom du FICHIER, sans .md ; à défaut son « name: », ou son
+chemin « project/x » si deux notes ont le même nom de fichier ; plusieurs :
 sur la même ligne, séparés par des virgules ; une liste YAML sur plusieurs lignes est ignorée) dans l'en-tête de la
 nouvelle note fait passer l'ancienne derrière dans mem chercher, marquée « remplacée par … » ; mem doublons
 montre la date de chaque passage et la plus récente (la valeur énoncée le plus tard est la valeur courante).
@@ -910,12 +913,6 @@ def indexer(racine: Path, base: Path, si_perime: bool = False) -> tuple[int, int
                         passages,
                     )
                     con.executemany("INSERT INTO refus VALUES (?,?,?)", refus)
-                    if not MODE_CODE:  # « remplace: a, b » : la note dit qu'elle remplace a et b
-                        entete, _ = lire_entete(chemin.read_text(encoding="utf-8", errors="replace").splitlines())
-                        anciennes = {Path(a.strip().strip("[]\"'")).stem for a in entete.get("remplace", "").split(",")}
-                        rel = str(chemin.relative_to(racine))
-                        con.executemany("INSERT INTO remplacements VALUES (?, ?)",
-                                        [(rel, a) for a in sorted(anciennes) if a and a != chemin.stem])
                     if any("POINT DE REPRISE" in p[5].upper() for p in passages):  # note-journal (état daté)
                         con.execute("INSERT INTO journaux VALUES (?)", (str(chemin.relative_to(racine)),))
                     total += len(passages)
@@ -925,6 +922,8 @@ def indexer(racine: Path, base: Path, si_perime: bool = False) -> tuple[int, int
                 if dates_git:
                     dates_git.fermer()
             con.executemany("INSERT INTO dates_git VALUES (?, ?)", origines)
+            if not MODE_CODE:  # « remplace: a, b » : (note qui remplace, note remplacée), chemins relatifs
+                con.executemany("INSERT INTO remplacements VALUES (?, ?)", resoudre_remplace(racine))
             calculer_sens(con, base)
             con.executemany("INSERT INTO info VALUES (?, ?)", [("racine", str(racine)), ("empreinte", emp)])
             con.commit()
@@ -1257,6 +1256,41 @@ def chercher(racine: Path, base: Path, mots: str, n=5, type_=None, depuis=None, 
     return (apres_remplacements(base, resultats) if periode else resultats)[:n]
 
 
+def resoudre_remplace(racine: Path) -> list[tuple[str, str]]:
+    """[(note qui remplace, note remplacée)], chemins relatifs : la seule règle de « remplace: », pour mem chercher,
+    doublons et perimes. Chaque valeur désigne une autre note : par son chemin s'il contient un « / »
+    (« project/x »), sinon par son nom de fichier (sans .md), sinon par son « name: ». Plusieurs notes du même nom
+    de fichier : celles du dossier de la note qui remplace si elle en a, sinon toutes."""
+    toutes = notes(racine)
+    rels = {p: str(p.relative_to(racine)) for p in toutes}
+    par_chemin = {r[:-3] if r.endswith(".md") else r: r for r in rels.values()}
+    par_fichier, par_nom = collections.defaultdict(set), collections.defaultdict(set)
+    entetes = {}
+    for p in toutes:
+        par_fichier[p.stem].add(rels[p])
+        try:
+            entetes[p], _ = lire_entete(p.read_text(encoding="utf-8", errors="replace").splitlines())
+        except OSError:
+            continue
+        if entetes[p].get("name"):
+            par_nom[entetes[p]["name"]].add(rels[p])
+    paires = set()
+    for p, entete in entetes.items():
+        for a in entete.get("remplace", "").split(","):
+            a = a.strip().strip("[]\"'").strip()
+            a = a[:-3] if a.endswith(".md") else a
+            if not a:
+                continue
+            if "/" in a:
+                vers = {par_chemin[a]} if a in par_chemin else set()
+            else:
+                vers = par_fichier.get(a, set()) - {rels[p]}
+                proches = {v for v in vers if str(Path(v).parent) == str(Path(rels[p]).parent)}
+                vers = proches or vers or (par_nom.get(a, set()) - {rels[p]})
+            paires.update((rels[p], v) for v in vers if v != rels[p])
+    return sorted(paires)
+
+
 def apres_remplacements(base: Path, resultats: list) -> list:
     """Une note remplacée (« remplace: » d'une autre note) passe derrière : rang × FACTEUR_REMPLACEE, et toujours
     après la note qui la remplace si celle-ci est dans la liste ; son titre dit par quelle note."""
@@ -1281,7 +1315,7 @@ def apres_remplacements(base: Path, resultats: list) -> list:
         # Clé calculée sur la clé de la note qui remplace (pas sur son rang d'origine) : dans une chaîne
         # a remplace b, b remplace c, c reste après b. vus : garde contre les cycles (a <-> b).
         f = resultats[i][0]
-        nouvelle = par.get(Path(f).stem)
+        nouvelle = par.get(f)
         if not nouvelle or nouvelle == f:
             return i + 1
         cle = (i + 1) * FACTEUR_REMPLACEE
@@ -1292,7 +1326,7 @@ def apres_remplacements(base: Path, resultats: list) -> list:
 
     cles, sortie = [], []
     for i, r in enumerate(resultats):
-        nouvelle = par.get(Path(r[0]).stem)
+        nouvelle = par.get(r[0])
         if nouvelle and nouvelle != r[0]:
             r = (r[0], r[1], r[2], r[3], r[4] + tr(f" (remplacée par {nouvelle})", f" (replaced by {nouvelle})"), *r[5:])
         cles.append(cle_de(i, frozenset({r[0]})))
@@ -1775,7 +1809,7 @@ def doublons(racine: Path, base: Path, seuil: float = DOUBLONS_SEUIL, n: int = 2
         return 0
     m = np.frombuffer(b"".join(r[3] for r in lignes), dtype=np.float32).reshape(len(lignes), -1)
     paires = paires_proches([r[0] for r in lignes], m, seuil)
-    reglees = {k for k in paires if (k[0], Path(k[1]).stem) in tranchees or (k[1], Path(k[0]).stem) in tranchees}
+    reglees = {k for k in paires if (k[0], k[1]) in tranchees or (k[1], k[0]) in tranchees}
     for k in reglees:  # « remplace: » : la paire est déjà tranchée
         del paires[k]
     ordre = sorted(paires.items(), key=lambda kv: (-len(kv[1]), -kv[1][0][0]))
@@ -1836,7 +1870,7 @@ RENVOI_COMMIT = re.compile(r"(?<![\w/#.-])([0-9a-f]{7,12})(?![\w/…-])")
 # identifiant de session, somme sha256, exemple.
 PAS_UN_COMMIT = re.compile(r"empreinte|session|conversation|projet|sha|uuid|\bex\.|exemple|\bid\b", re.I)
 RENVOI_LIEN = re.compile(r"\[\[([^\]|#]+)")
-RENVOI_INDEX = re.compile(r"\]\(([^)#\s]+\.md)\)")
+RENVOI_INDEX = re.compile(r"\]\(([^)#\s]+\.md)(?:#[^)\s]*)?\)")  # « x.md#section » : x.md
 
 
 def depots_connus(racine: Path, depots: list[Path] | None = None) -> list[Path]:
@@ -1938,12 +1972,74 @@ def renvois_morts(racine: Path, depots: list[Path], dans: str | None = None) -> 
     return {k: sorted(set(v)) for k, v in morts.items()}, index_morts, liens
 
 
+def renvois_remplaces(racine: Path, dans: str | None = None) -> list[tuple[str, int, str, str, str]]:
+    """[(note, ligne, renvoi, état, détail)] : liens [[…]] et lignes de MEMORY.md qui mènent à une note encore là,
+    mais remplacée (« remplace: » d'une autre note ; détail = la note qui la remplace) ou seulement en archive
+    (détail = son chemin). Idée reprise de Hindsight : une page dont la source est retirée est à revoir.
+    Hors archives, comme renvois_morts. Pas signalé : le renvoi de la note qui remplace vers celle qu'elle remplace
+    (« voir l'ancienne »), ni un lien qui mène aussi à une note vivante du même nom. Si A est remplacée par B et par C,
+    B qui cite A est signalée « remplacée par C » : B n'est pas la seule à remplacer A. Une ligne qui ressemble à un
+    secret n'est pas lue : un renvoi périmé y passe en silence."""
+    toutes = notes(racine)
+    rels = {p: str(p.relative_to(racine)) for p in toutes}
+    cibles: dict[str, set[str]] = collections.defaultdict(set)  # nom de fichier ou « name: » -> notes
+    for p in toutes:
+        cibles[p.stem].add(rels[p])
+        try:
+            entete, _ = lire_entete(p.read_text(encoding="utf-8", errors="replace").splitlines())
+        except OSError:
+            continue
+        if entete.get("name"):
+            cibles[entete["name"]].add(rels[p])
+    remplacee_par: dict[str, set[str]] = collections.defaultdict(set)  # note remplacée -> notes qui la remplacent
+    for nouvelle, ancienne in resoudre_remplace(racine):
+        remplacee_par[ancienne].add(nouvelle)
+
+    def etat(rel_cible: str, rel_source: str) -> tuple[str, str] | None:
+        par = remplacee_par.get(rel_cible, set()) - {rel_source}
+        if par:
+            return "remplacée", ", ".join(sorted(par))
+        if rel_source in remplacee_par.get(rel_cible, set()):
+            return None  # la note qui remplace renvoie à l'ancienne : voulu
+        if rel_cible.startswith("archive/"):
+            return "archivée", rel_cible
+        return None
+
+    trouves = []
+    for p in toutes:
+        rel = rels[p]
+        if rel.startswith("archive/") or (dans and not (rel.startswith(dans) if dans.endswith("/") else rel == dans)):
+            continue
+        try:
+            lignes = p.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue  # note illisible : passée, comme dans la 1re boucle
+        for n, l in enumerate(lignes, start=1):
+            if motif_secret(l):
+                continue
+            for m in RENVOI_LIEN.finditer(l):
+                lien = m.group(1).strip()
+                vers = cibles.get(lien, set()) - {rel}
+                etats = [etat(c, rel) for c in sorted(vers)]
+                if vers and all(etats):  # toutes ses cibles sont remplacées ou archivées
+                    trouves.append((rel, n, f"[[{lien}]]", etats[0][0], "; ".join(e[1] for e in etats)))
+            if p.name == "MEMORY.md":
+                for m in RENVOI_INDEX.finditer(l):
+                    cible = (p.parent / m.group(1)).resolve()
+                    if cible.exists() and cible.is_relative_to(racine.resolve()):
+                        e = etat(str(cible.relative_to(racine.resolve())), rel)
+                        if e:
+                            trouves.append((rel, n, m.group(1), *e))
+    return sorted(set(trouves))
+
+
 def perimes(racine: Path, depots: list[Path] | None = None, n: int = 30, dans: str | None = None) -> int:
     """Notes qui renvoient à ce qui n'existe plus ici : chemin local, fichier du dépôt ou de la mémoire, commit,
     note de l'index. Code 1 s'il y en a. Ce qui vit ailleurs (VPS, VM, branche non récupérée) sort aussi :
     c'est une liste à vérifier, pas une preuve."""
     depots = depots_connus(racine, depots)
     morts, index_morts, liens = renvois_morts(racine, depots, dans)
+    vieux = renvois_remplaces(racine, dans)
     ordre = sorted(morts.items(), key=lambda kv: (-len(kv[1]), kv[0]))
     liste_depots = ", ".join(d.name for d in depots)
     print(tr(f"{len(morts)} note(s) avec des renvois introuvables ici (hors archives ; dépôts : {liste_depots or 'aucun'})",
@@ -1963,16 +2059,25 @@ def perimes(racine: Path, depots: list[Path] | None = None, n: int = 30, dans: s
                  f"\nIndex: {len(index_morts)} line(s) pointing to a missing note"))
         for rel, ligne, lien in index_morts:
             print(f"    {rel}:{ligne}  {lien}")
+    if vieux:
+        print(tr(f"\nRenvois vers une note remplacée ou archivée : {len(vieux)} (la note existe encore, mais n'est"
+                 " plus la bonne source)",
+                 f"\nReferences to a replaced or archived note: {len(vieux)} (the note still exists but is no longer"
+                 " the right source)"))
+        for rel, ligne, renvoi, etat_, detail_ in vieux:
+            quoi = (tr(f"remplacée par {detail_}", f"replaced by {detail_}") if etat_ == "remplacée"
+                    else tr(f"archivée ({detail_})", f"archived ({detail_})"))
+            print(f"    {rel}:{ligne}  {renvoi}  {quoi}")
     if liens:
         print(tr(f"\nLiens [[…]] sans note ({len(liens)}, des notes à écrire, pas forcément une erreur) : ",
                  f"\n[[…]] links without a note ({len(liens)}, notes still to write, not necessarily an error): ")
               + ", ".join(sorted(liens)))
-    if morts or index_morts:
+    if morts or index_morts or vieux:
         print(tr("\nPour chaque renvoi : vérifier en direct, puis corriger la note (ou la passer en archive si elle"
                  " ne décrit plus que le passé).",
                  "\nFor each reference: check live, then fix the note (or move it to the archive if it only describes"
                  " the past)."))
-    return 1 if morts or index_morts else 0
+    return 1 if morts or index_morts or vieux else 0
 
 
 POINT_NOTE = os.environ.get("MEM_POINT_NOTE") or "project/point-de-reprise.md"
@@ -2320,6 +2425,51 @@ def selftest() -> int:
                 index_m == [("MEMORY.md", 2, "project/partie.md")])
             cas(tr("perimes : lien [[…]] sans note compté à part",
                    "stale: [[…]] link without a note counted separately"), set(liens) == {"a-ecrire"})
+            # Renvois vers une note remplacée ou archivée : la note existe, mais n'est plus la bonne source.
+            (mp / "project" / "ancienne.md").write_text("---\nname: ancienne\n---\n- fait\n", encoding="utf-8")
+            (mp / "project" / "neuve.md").write_text("---\nname: neuve\nremplace: ancienne\n---\n- voir [[ancienne]]\n",
+                                                     encoding="utf-8")
+            (mp / "archive" / "rangee.md").write_text("---\nname: rangee\n---\n- [[ancienne]]\n", encoding="utf-8")
+            (mp / "archive" / "double.md").write_text("---\nname: double\n---\n- x\n", encoding="utf-8")
+            (mp / "project" / "double.md").write_text("---\nname: double\n---\n- x\n", encoding="utf-8")
+            (mp / "project" / "lit.md").write_text(
+                "---\nname: lit\n---\n- [[ancienne]] et [[rangee]]\n- [[double]] et [[neuve]]\n", encoding="utf-8")
+            (mp / "MEMORY.md").write_text("- [N](project/n.md)\n- [A](project/ancienne.md)\n- [R](archive/rangee.md)\n",
+                                          encoding="utf-8")
+            vieux = renvois_remplaces(mp)
+            cas(tr("perimes : renvois vers une note remplacée ou archivée, depuis une note et MEMORY.md",
+                   "stale: references to a replaced or archived note, from a note and MEMORY.md"),
+                vieux == [("MEMORY.md", 2, "project/ancienne.md", "remplacée", "project/neuve.md"),
+                          ("MEMORY.md", 3, "archive/rangee.md", "archivée", "archive/rangee.md"),
+                          ("project/lit.md", 4, "[[ancienne]]", "remplacée", "project/neuve.md"),
+                          ("project/lit.md", 4, "[[rangee]]", "archivée", "archive/rangee.md")])
+            cas(tr("perimes : la note qui remplace peut citer l'ancienne ; archives et nom partagé avec une note vivante tus",
+                   "stale: the replacing note may cite the old one; archives and a name shared with a live note not reported"),
+                not any(v[0] in ("project/neuve.md", "archive/rangee.md") or v[2] == "[[double]]" for v in vieux)
+                and renvois_remplaces(mp, "project/neuve.md") == [])
+            # n1 d'agt-revue : remplace: par le name: d'un fichier d'un autre nom ; nom de fichier partagé ; chemin.
+            (mp / "team").mkdir()
+            (mp / "project" / "role-x.md").write_text("---\nname: etat-revue\n---\n- x\n", encoding="utf-8")
+            (mp / "team" / "double.md").write_text("---\nname: double-team\n---\n- x\n", encoding="utf-8")
+            (mp / "project" / "v2.md").write_text("---\nname: v2\nremplace: etat-revue, double\n---\n- x\n", encoding="utf-8")
+            (mp / "team" / "v3.md").write_text("---\nname: v3\nremplace: project/double\n---\n- x\n", encoding="utf-8")
+            cas(tr("remplace: par name:, nom de fichier partagé (le même dossier d'abord), chemin",
+                   "remplace: by name:, shared file name (same folder first), path"),
+                [pr for pr in resoudre_remplace(mp) if pr[0] in ("project/v2.md", "team/v3.md")]
+                == [("project/v2.md", "project/double.md"), ("project/v2.md", "project/role-x.md"),
+                    ("team/v3.md", "project/double.md")])
+            for f in ("project/role-x.md", "team/double.md", "project/v2.md", "team/v3.md"):
+                (mp / f).unlink()
+            (mp / "team").rmdir()
+            (mp / "MEMORY.md").write_text("- [A](project/ancienne.md#fait)\n", encoding="utf-8")
+            cas(tr("perimes : ligne d'index « x.md#section » lue", "stale: index line « x.md#section » read"),
+                renvois_remplaces(mp, "MEMORY.md") == [("MEMORY.md", 1, "project/ancienne.md", "remplacée",
+                                                        "project/neuve.md")])
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                rc = perimes(mp, [dep], dans="project/lit.md")
+            cas(tr("perimes : section « remplacée ou archivée » affichée, code 1",
+                   "stale: « replaced or archived » section shown, code 1"),
+                rc == 1 and tr("remplacée par project/neuve.md", "replaced by project/neuve.md") in out.getvalue())
             pt = Path(tmp) / "pt.md"
             pt.write_text("## POINT DE REPRISE 14/11 10h00\n- journal : ~/nexiste-pas-mem-selftest/j.log\n", encoding="utf-8")
             with contextlib.redirect_stdout(io.StringIO()) as out:
@@ -2481,8 +2631,8 @@ def selftest() -> int:
             base_ch = racine / "chaine.sqlite"
             con_ch = sqlite3.connect(base_ch)
             con_ch.execute("CREATE TABLE remplacements(nouvelle TEXT, ancienne TEXT)")
-            con_ch.executemany("INSERT INTO remplacements VALUES (?, ?)", [("p/a.md", "b"), ("p/b.md", "c"),
-                                                                            ("p/m.md", "n"), ("p/n.md", "m")])
+            con_ch.executemany("INSERT INTO remplacements VALUES (?, ?)", [("p/a.md", "p/b.md"), ("p/b.md", "p/c.md"),
+                                                                            ("p/m.md", "p/n.md"), ("p/n.md", "p/m.md")])
             con_ch.commit()
             con_ch.close()
             entree = [(f"p/{x}.md", 1, 0.0, "", x) for x in ("c", "b", "a", "x", "y", "z", "w", "v")]
@@ -2500,67 +2650,69 @@ def selftest() -> int:
             # Sans la configuration globale ni système de la machine (un git-lfs global couperait les dates git).
             env_avant = {k: os.environ.get(k) for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_CEILING_DIRECTORIES")}
             os.environ.update({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
-            depot = racine / "depot-git"
-            depot.mkdir()
-            ident = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
-                     "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+            try:
+                depot = racine / "depot-git"
+                depot.mkdir()
+                ident = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
+                         "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
-            def g(*a, date=None):
-                subprocess.run(["git", "-C", str(depot), *a], check=True, capture_output=True,
-                               env={**os.environ, **ident, **({"GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date} if date else {})})
-            g("init", "-q")
-            note_g = depot / "n.md"
-            note_g.write_text("---\nname: n\nmodified: 2026-11-30\n---\n\n- ancien fait\n", encoding="utf-8")
-            g("add", "n.md")
-            g("commit", "-qm", "a", date="2026-11-09T12:00:00")
-            note_g.write_text(note_g.read_text(encoding="utf-8") + "- fait ajouté\n", encoding="utf-8")
-            g("commit", "-qam", "b", date="2026-11-20T12:00:00")
-            note_g.write_text(note_g.read_text(encoding="utf-8") + "- fait pas commité\n", encoding="utf-8")
-            mt = dt.date.fromtimestamp(note_g.stat().st_mtime).isoformat()
-            vus = []
-            for _ in range(2):  # le 2e tour lit le cache
+                def g(*a, date=None):
+                    subprocess.run(["git", "-C", str(depot), *a], check=True, capture_output=True,
+                                   env={**os.environ, **ident, **({"GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date} if date else {})})
+                g("init", "-q")
+                note_g = depot / "n.md"
+                note_g.write_text("---\nname: n\nmodified: 2026-11-30\n---\n\n- ancien fait\n", encoding="utf-8")
+                g("add", "n.md")
+                g("commit", "-qm", "a", date="2026-11-09T12:00:00")
+                note_g.write_text(note_g.read_text(encoding="utf-8") + "- fait ajouté\n", encoding="utf-8")
+                g("commit", "-qam", "b", date="2026-11-20T12:00:00")
+                note_g.write_text(note_g.read_text(encoding="utf-8") + "- fait pas commité\n", encoding="utf-8")
+                mt = dt.date.fromtimestamp(note_g.stat().st_mtime).isoformat()
+                vus = []
+                for _ in range(2):  # le 2e tour lit le cache
+                    dg, orig = DatesGit(depot, racine / "dg.sqlite"), []
+                    ps, _ = decouper(note_g, depot, dg, orig)
+                    dg.fermer()
+                    vus.append(({p[6]: p[2] for p in ps}, orig))
+                d, orig = vus[0]
+                cas(tr("dates git : 1er commit = au plus tard ce jour, commit suivant = son jour, non commitée = dernière écriture",
+                       "git dates: first commit = that day at the latest, later commit = its day, uncommitted = last write"),
+                    d.get("- ancien fait") == "2026-11-09" and d.get("- fait ajouté") == "2026-11-20"
+                    and d.get("- fait pas commité") == mt and orig == [("n.md", 7)] and vus[1] == vus[0])
+                ps, _ = decouper(note_g, depot)
+                cas(tr("dates git : sans elles, date de l'en-tête (comme avant)", "git dates: without them, header date (as before)"),
+                    {p[2] for p in ps} == {"2026-11-30"})
+                os.environ["GIT_CEILING_DIRECTORIES"] = str(racine.parent)  # vrai même si TMPDIR est dans un dépôt
+                dg = DatesGit(racine / "project", racine / "dg2.sqlite")
+                cas(tr("dates git : hors dépôt, rien", "git dates: outside a repository, nothing"),
+                    not dg.actif and dg.de(racine / "project" / "pieges.md", "", "2026-11-30", "2026-11-30") is None)
+                # Aucune commande lancée par la configuration du dépôt : textconv (blame --no-textconv), filtre (pas de git).
+                temoin_t, temoin_f = racine / "temoin-textconv", racine / "temoin-filtre"
+                (depot / ".gitattributes").write_text("*.md diff=x\n", encoding="utf-8")
+                g("add", ".gitattributes")
+                g("commit", "-qm", "c", date="2026-11-21T12:00:00")
+                g("config", "diff.x.textconv", f"touch {temoin_t}; cat")
+                note_g.write_text(note_g.read_text(encoding="utf-8") + "- encore un\n", encoding="utf-8")
                 dg, orig = DatesGit(depot, racine / "dg.sqlite"), []
                 ps, _ = decouper(note_g, depot, dg, orig)
                 dg.fermer()
-                vus.append(({p[6]: p[2] for p in ps}, orig))
-            d, orig = vus[0]
-            cas(tr("dates git : 1er commit = au plus tard ce jour, commit suivant = son jour, non commitée = dernière écriture",
-                   "git dates: first commit = that day at the latest, later commit = its day, uncommitted = last write"),
-                d.get("- ancien fait") == "2026-11-09" and d.get("- fait ajouté") == "2026-11-20"
-                and d.get("- fait pas commité") == mt and orig == [("n.md", 7)] and vus[1] == vus[0])
-            ps, _ = decouper(note_g, depot)
-            cas(tr("dates git : sans elles, date de l'en-tête (comme avant)", "git dates: without them, header date (as before)"),
-                {p[2] for p in ps} == {"2026-11-30"})
-            os.environ["GIT_CEILING_DIRECTORIES"] = str(racine.parent)  # vrai même si TMPDIR est dans un dépôt
-            dg = DatesGit(racine / "project", racine / "dg2.sqlite")
-            cas(tr("dates git : hors dépôt, rien", "git dates: outside a repository, nothing"),
-                not dg.actif and dg.de(racine / "project" / "pieges.md", "", "2026-11-30", "2026-11-30") is None)
-            # Aucune commande lancée par la configuration du dépôt : textconv (blame --no-textconv), filtre (pas de git).
-            temoin_t, temoin_f = racine / "temoin-textconv", racine / "temoin-filtre"
-            (depot / ".gitattributes").write_text("*.md diff=x\n", encoding="utf-8")
-            g("add", ".gitattributes")
-            g("commit", "-qm", "c", date="2026-11-21T12:00:00")
-            g("config", "diff.x.textconv", f"touch {temoin_t}; cat")
-            note_g.write_text(note_g.read_text(encoding="utf-8") + "- encore un\n", encoding="utf-8")
-            dg, orig = DatesGit(depot, racine / "dg.sqlite"), []
-            ps, _ = decouper(note_g, depot, dg, orig)
-            dg.fermer()
-            avec_textconv = dg.actif and {p[6]: p[2] for p in ps}.get("- fait ajouté") == "2026-11-20"
-            g("config", "filter.y.clean", f"touch {temoin_f}; cat")
-            (depot / ".gitattributes").write_text("*.md diff=x filter=y\n", encoding="utf-8")
-            note_g.write_text(note_g.read_text(encoding="utf-8").replace("encore un", "encore 2"), encoding="utf-8")
-            dg = DatesGit(depot, racine / "dg.sqlite")
-            ps, _ = decouper(note_g, depot, dg, [])
-            dg.fermer()
-            cas(tr("dates git : textconv et filtre du dépôt jamais lancés ; avec un filtre, pas de dates git",
-                   "git dates: repository textconv and filter never run; with a filter, no git dates"),
-                avec_textconv and not dg.actif and not temoin_t.exists() and not temoin_f.exists()
-                and {p[2] for p in ps} == {"2026-11-30"})
-            for k, v in env_avant.items():
-                if v is None:
-                    os.environ.pop(k, None)
-                else:
-                    os.environ[k] = v
+                avec_textconv = dg.actif and {p[6]: p[2] for p in ps}.get("- fait ajouté") == "2026-11-20"
+                g("config", "filter.y.clean", f"touch {temoin_f}; cat")
+                (depot / ".gitattributes").write_text("*.md diff=x filter=y\n", encoding="utf-8")
+                note_g.write_text(note_g.read_text(encoding="utf-8").replace("encore un", "encore 2"), encoding="utf-8")
+                dg = DatesGit(depot, racine / "dg.sqlite")
+                ps, _ = decouper(note_g, depot, dg, [])
+                dg.fermer()
+                cas(tr("dates git : textconv et filtre du dépôt jamais lancés ; avec un filtre, pas de dates git",
+                       "git dates: repository textconv and filter never run; with a filter, no git dates"),
+                    avec_textconv and not dg.actif and not temoin_t.exists() and not temoin_f.exists()
+                    and {p[2] for p in ps} == {"2026-11-30"})
+            finally:  # l'env de git revient même si un cas plante (remarque d'agt-revue sur P316)
+                for k, v in env_avant.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
             try:
                 voir(racine, base, "project/pieges.md")
                 cas(tr("voir sans :ligne refusé proprement", "show without :line refused cleanly"), False)
@@ -3455,7 +3607,8 @@ def main(argv=None) -> int:
                    help=tr("dossier, base, nombre de notes, lignes écartées comme secrets",
                            "folder, database, note count, lines withheld as secrets"))
     per = commande(sub, "perimes", "stale", parents=[commun],
-                         help=tr("notes qui renvoient à ce qui n'existe plus", "notes that point to things that no longer exist"))
+                         help=tr("notes qui renvoient à ce qui n'existe plus, ou à une note remplacée ou archivée",
+                                 "notes that point to things that no longer exist, or to a replaced or archived note"))
     per.add_argument(*deux_noms("--depot", "--repo"), dest="depot", metavar=tr("DEPOT", "REPO"), type=Path, action="append",
                      help=tr("dépôt git où chercher fichiers et commits (répétable)",
                              "git repository to look up files and commits in (repeatable)"))
