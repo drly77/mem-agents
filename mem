@@ -41,7 +41,10 @@ S'il échoue, mem le dit sur la sortie d'erreur et rend son classement par mots 
 Dates : une question qui nomme une date ou une période (« le 12/11 », « le 3 octobre », « en octobre »,
 « fin octobre », « entre le 10/11 et le 15/11 », « hier », « la semaine dernière », « avant le 20/11 »)
 fait remonter les passages écrits pendant cette période, archives comprises, sans écarter les autres ;
---depuis désactive cette lecture. Règles seulement, sans modèle.
+--depuis désactive cette lecture. Règles seulement, sans modèle. En anglais aussi : « November 12 », « the 12th
+of November », « end of October », « two days ago », « 3 weeks ago », « last week ». « 11/12 » se lit jour/mois
+(11 décembre) ; MEM_DATES_US=1 le lit mois/jour (12 novembre), dans les questions comme en tête des passages.
+« latest », « current » et « recent » font passer le plus récent devant, comme « dernier » et « actuel ».
 Note remplacée : « remplace: nom-de-l-ancienne » (le nom du FICHIER, sans .md ; à défaut son « name: », ou son
 chemin « project/x » si deux notes ont le même nom de fichier ; plusieurs :
 sur la même ligne, séparés par des virgules ; une liste YAML sur plusieurs lignes est ignorée) dans l'en-tête de la
@@ -171,7 +174,9 @@ def aleatoire(m: re.Match) -> bool:
 MOTS_VIDES = set(
     "le la les l un une des de du d et ou est sont a au aux en dans sur pour par avec sans ce cet cette ces"
     " à qui que quoi quel quelle quels quelles qu se sa son ses il elle on ne pas plus y comment faut fait"
-    " où quand pourquoi combien the of to is règle règles regle regles".split()
+    " où quand pourquoi combien the of to is règle règles regle regles"
+    " what did does do we i you it its in at an and or for with how when why which who was were are be been has"
+    " have had this that these those from by about there".split()
 )
 # « dernier point de reprise », « prod actuelle » : le plus récent d'abord, le mot lui-même ne compte pas.
 # Même idée, autres mots : « écrire au relecteur » doit trouver « envoie la relecture ».
@@ -239,7 +244,10 @@ LONGUEUR_RECLASSE = 1500  # caractères de chaque passage montrés au reclasseur
 _SOCKET = os.environ.get("MEM_RECLASSEUR_SOCKET") or (
     os.path.join(os.environ["XDG_RUNTIME_DIR"], "mem-reclasseur.sock") if os.environ.get("XDG_RUNTIME_DIR") else "")
 SOCKET_RECLASSEUR = Path(_SOCKET) if _SOCKET else None
-RECENT = {"dernier", "dernière", "derniers", "dernières", "actuel", "actuelle", "actuels", "récent", "récente"}
+RECENT = {"dernier", "dernière", "derniers", "dernières", "actuel", "actuelle", "actuels", "récent", "récente",
+          "latest", "current", "currently", "newest", "recent"}  # pas « last » : « last week » est une période
+# MEM_DATES_US=1 : « 11/12 » = 12 novembre (mois/jour), dans les questions comme en tête des passages.
+DATES_US = os.environ.get("MEM_DATES_US", "0") == "1"
 
 DATE_ISO = re.compile(r"\b(20\d\d)-(\d\d)-(\d\d)\b")
 DATE_FR = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(20\d\d))?\b")
@@ -387,6 +395,8 @@ def date_du_passage(texte: str, modifie: str) -> str | None:
     m = DATE_FR.match(tete)
     if m:
         j, mo, a = int(m.group(1)), int(m.group(2)), m.group(3) or modifie[:4]
+        if DATES_US:
+            j, mo = mo, j
         try:
             d = dt.date(int(a), mo, j)
         except ValueError:
@@ -854,6 +864,7 @@ def empreinte(racine: Path) -> str:
     h = hashlib.sha256(Path(__file__).read_bytes())  # une nouvelle version de mem refait aussi l'index
     h.update(b"sens" if sens_actif() else b"mots")  # index fait avec MEM_SENS=0 : refait quand le sens revient
     h.update(b"code" if MODE_CODE else b"notes")
+    h.update(b"us" if DATES_US else b"")  # MEM_DATES_US change la date des passages : refait l'index
     for p in notes(racine):
         st = p.stat()
         h.update(f"{p.relative_to(racine)}\0{st.st_mtime_ns}\0{st.st_size}\n".encode())
@@ -979,22 +990,53 @@ MOIS = {"janvier": 1, "janv": 1, "january": 1, "jan": 1, "février": 2, "fevrier
         "november": 11, "décembre": 12, "decembre": 12, "déc": 12, "dec": 12, "december": 12}
 POIDS_PERIODE = float(os.environ.get("MEM_POIDS_PERIODE", "1.5"))  # poids du classement « dans la période »
 _NOM_MOIS = "|".join(sorted(MOIS, key=len, reverse=True))
+_ORDINAL = r"(?:er|st|nd|rd|th)?"
+# Mois avant le jour : à l'anglaise seulement (le français ne l'écrit pas : « en juin 2 déploiements »), et en début
+# de mot (« codec 5 » n'est pas le 5 décembre). « may » est aussi un verbe : accepté après on, since, from…, ou suivi
+# d'un ordinal ou d'une année (« may 3rd », « may 3, 2026 »).
+MOIS_EN = ("january", "jan", "february", "feb", "march", "april", "apr", "june", "july", "august", "aug", "september",
+           "sept", "sep", "october", "oct", "november", "nov", "december", "dec")
+_NOM_MOIS_AVANT = "|".join(sorted(MOIS_EN, key=len, reverse=True))
+_MAY_APRES = "(?:" + "|".join(f"(?<=\\b{w} )" for w in ("on", "since", "before", "after", "from", "to", "and", "until",
+                                                          "between", "the")) + ")"  # « on may 5 », pas « we may 3 »
+_MAY = (r"(?:" + _MAY_APRES + r"may|may(?=\.?\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th|,?\s+20\d\d)(?![\w/-])))")
 _JOUR = (r"(?:(?P<iso>20\d\d-\d\d-\d\d)|(?P<j>\d{1,2})/(?P<m>\d{1,2})(?:/(?P<a>20\d\d))?"
-         r"|(?P<jn>\d{1,2})(?:er)?\s+(?P<mn>" + _NOM_MOIS + r")(?![\w/-])\.?(?:\s+(?P<an>20\d\d))?)(?![\w/-])")
-_LE = r"(?:\b(?:le|du|au|the|on)\s+)?"
+         r"|(?P<jn>\d{1,2})" + _ORDINAL + r"\s+(?:of\s+)?(?P<mn>" + _NOM_MOIS + r")(?![\w/-])\.?(?:,?\s+(?P<an>20\d\d))?"
+         r"|(?<!\w)(?P<mo2>" + _NOM_MOIS_AVANT + r"|" + _MAY + r")\.?\s+(?:the\s+)?(?P<jo2>\d{1,2})" + _ORDINAL
+         + r"(?![\w/-])(?:,?\s+(?P<an2>20\d\d))?)(?![\w/-])")
+_LE = r"(?:\b(?:le|du|au|the|on)\s+){0,2}"  # « on the 12th »
 PERIODE_ENTRE = re.compile(r"\b(?:entre|between|du|from)\s+" + _LE + _JOUR.replace("?P<", "?P<a_")
                            + r"\s+(?:et|and|au|to)\s+" + _LE + _JOUR)
-PERIODE_PLAGE = re.compile(r"\b(?:entre|between|du|from)\s+(?:le\s+)?(?P<j1>\d{1,2})(?:er)?\s+(?:et|and|au|to)\s+(?:le\s+)?"
-                           r"(?P<jn>\d{1,2})(?:er)?\s+(?P<mn>" + _NOM_MOIS + r")(?![\w/-])\.?(?:\s+(?P<an>20\d\d))?(?![\w/-])")
+PERIODE_PLAGE = re.compile(r"\b(?:entre|between|du|from)\s+(?:le\s+|the\s+)?(?P<j1>\d{1,2})" + _ORDINAL
+                           + r"\s+(?:et|and|au|to)\s+(?:le\s+|the\s+)?(?P<jn>\d{1,2})" + _ORDINAL + r"\s+(?:of\s+)?(?P<mn>"
+                           + _NOM_MOIS + r")(?![\w/-])\.?(?:,?\s+(?P<an>20\d\d))?(?![\w/-])")
+# « between November 3 and 5 », « from Nov 3 to 5 », « nov 3-5 » : mois devant, le second jour le reprend ; derrière
+# between ou from, « may » n'est plus un verbe. Une plage sur deux mois (« between Nov 28 and Dec 2 ») passe par
+# PERIODE_ENTRE.
+PERIODE_PLAGE_EN = re.compile(r"(?:\b(?:between|from)\s+)?(?<!\w)(?P<mn>" + _NOM_MOIS_AVANT
+                              + r"|(?<=\bbetween )may|(?<=\bfrom )may)\.?\s+(?P<j1>\d{1,2})"
+                              + _ORDINAL + r"(?:\s*[-–]\s*|\s+(?:and|to)\s+)(?P<jn>\d{1,2})" + _ORDINAL
+                              + r"(?![\w/-])(?:,?\s+(?P<an>20\d\d))?")
 PERIODE_BORNE = re.compile(r"\b(?P<sens>avant|après|apres|depuis|before|after|since)\s+" + _LE + _JOUR)
 PERIODE_JOUR = re.compile(_LE + r"(?<![\w/-])" + _JOUR + r"(?![\w/-])")
-PERIODE_MOIS = re.compile(r"\b(?:(?P<pos>début|debut|mi|fin|early|mid|late)[\s-]+|(?:en|in|au mois de|du mois de)\s+)"
+PERIODE_MOIS = re.compile(r"\b(?:(?P<pos>début|debut|mi|fin|early|mid|late|(?:the\s+)?(?:end|beginning|start|middle)"
+                          r"\s+of)[\s-]+|(?:en|in|au mois de|du mois de)\s+)"
                           r"(?P<mo>" + _NOM_MOIS + r")\b(?:\s+(?P<an>20\d\d))?")
+NOMBRES = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+           "nine": 9, "ten": 10, "un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "sept": 7,
+           "huit": 8, "neuf": 9, "dix": 10}
+_NB = r"(?:\d+|" + "|".join(sorted(NOMBRES, key=len, reverse=True)) + r")"
 PERIODE_RELATIVE = re.compile(
     r"\b(?P<r>aujourd'hui|aujourd’hui|today|avant[- ]hier|hier|yesterday|cette semaine|this week|"
+    r"il y a (?P<s>" + _NB + r") semaines?|(?P<s2>" + _NB + r") weeks? ago|"
+    r"(?:les|ces) (?P<s3>" + _NB + r") dernières semaines|(?:the )?(?:last|past) (?P<s4>" + _NB + r") weeks|"
     r"la semaine (?:dernière|derniere|passée|passee)|last week|ce mois-ci|this month|le mois (?:dernier|passé|passe)|"
-    r"last month|il y a (?P<n>\d+) jours?|(?P<n2>\d+) days ago|(?:les|ces) (?P<n3>\d+) derniers jours|"
-    r"(?:the )?(?:last|past) (?P<n4>\d+) days)\b")
+    r"last month|il y a (?P<n>" + _NB + r") jours?|(?P<n2>" + _NB + r") days? ago|(?:les|ces) (?P<n3>" + _NB
+    + r") derniers jours|(?:the )?(?:last|past) (?P<n4>" + _NB + r") days)\b")
+
+
+def _nombre(x: str) -> int:
+    return int(x) if x.isdigit() else NOMBRES[x]
 
 
 def _jour(m: re.Match, aujourd_hui: dt.date, prefixe: str = "") -> dt.date | None:
@@ -1004,6 +1046,10 @@ def _jour(m: re.Match, aujourd_hui: dt.date, prefixe: str = "") -> dt.date | Non
             return dt.date.fromisoformat(g["iso"])
         if "j" in g:
             j, mo, a = int(g["j"]), int(g["m"]), g.get("a")
+            if DATES_US:
+                j, mo = mo, j
+        elif "jo2" in g:
+            j, mo, a = int(g["jo2"]), MOIS[g["mo2"]], g.get("an2")
         else:
             j, mo, a = int(g["jn"]), MOIS[g["mn"]], g.get("an")
         d = dt.date(int(a) if a else aujourd_hui.year, mo, j)
@@ -1027,7 +1073,7 @@ def periode_de(question: str, aujourd_hui: dt.date | None = None) -> tuple[str, 
     aujourd_hui = aujourd_hui or dt.date.today()
     q = question.lower()
     debut = fin = None
-    m = PERIODE_PLAGE.search(q)  # « du 3 au 5 novembre » : le 1er jour prend le mois du second
+    m = PERIODE_PLAGE.search(q) or PERIODE_PLAGE_EN.search(q)  # « du 3 au 5 novembre » : le 1er jour prend le mois du second
     if m:
         fin = _jour(m, aujourd_hui)
         try:
@@ -1049,7 +1095,8 @@ def periode_de(question: str, aujourd_hui: dt.date | None = None) -> tuple[str, 
         else:
             m = PERIODE_RELATIVE.search(q)
             if m:
-                r, n = m.group("r"), next((int(x) for x in m.group("n", "n2", "n3", "n4") if x), None)
+                r, n = m.group("r"), next((_nombre(x) for x in m.group("n", "n2", "n3", "n4") if x), None)
+                s = next((_nombre(x) for x in m.group("s", "s2", "s3", "s4") if x), None)
                 lundi = aujourd_hui - dt.timedelta(days=aujourd_hui.weekday())
                 premier = aujourd_hui.replace(day=1)
                 if r.startswith(("aujourd", "today")):
@@ -1058,6 +1105,11 @@ def periode_de(question: str, aujourd_hui: dt.date | None = None) -> tuple[str, 
                     debut = fin = aujourd_hui - dt.timedelta(days=2)
                 elif r in ("hier", "yesterday"):
                     debut = fin = aujourd_hui - dt.timedelta(days=1)
+                elif m.group("s") or m.group("s2"):  # « il y a 2 semaines » : du lundi au dimanche de cette semaine-là
+                    debut = lundi - dt.timedelta(weeks=s)
+                    fin = debut + dt.timedelta(days=6)
+                elif s is not None:  # « les 2 dernières semaines »
+                    debut, fin = aujourd_hui - dt.timedelta(weeks=s), aujourd_hui
                 elif r in ("cette semaine", "this week"):
                     debut, fin = lundi, aujourd_hui
                 elif "semaine" in r or r == "last week":
@@ -1077,7 +1129,9 @@ def periode_de(question: str, aujourd_hui: dt.date | None = None) -> tuple[str, 
                     mo, an = MOIS[m.group("mo")], m.group("an")
                     a = int(an) if an else (aujourd_hui.year if mo <= aujourd_hui.month else aujourd_hui.year - 1)
                     dernier = (dt.date(a + (mo == 12), mo % 12 + 1, 1) - dt.timedelta(days=1)).day
-                    pos = (m.group("pos") or "").replace("é", "e")
+                    pos = re.sub(r"^(?:the\s+)?(end|beginning|start|middle)\s+of$",
+                                 lambda x: {"end": "fin", "middle": "mi"}.get(x.group(1), "debut"),
+                                 (m.group("pos") or "").replace("é", "e"))
                     j1, j2 = {"debut": (1, 10), "early": (1, 10), "mi": (11, 20), "mid": (11, 20),
                               "fin": (21, dernier), "late": (21, dernier)}.get(pos, (1, dernier))
                     debut, fin = dt.date(a, mo, j1), dt.date(a, mo, j2)
@@ -2267,8 +2321,18 @@ def bench(racine: Path, base: Path, fichier: Path, n: int = 10) -> int:
 
 def selftest() -> int:
     """Lignes pièges du filtre de secrets, de l'index et des commandes, dans une mémoire jetable (sans Ollama).
-    Aucune valeur n'est affichée : seulement « ok » ou « ÉCHEC » et le nom du cas."""
-    global MODE_CODE, K_RECLASSE, LONGUEUR_RECLASSE, CODE_REGROUPE
+    Aucune valeur n'est affichée : seulement « ok » ou « ÉCHEC » et le nom du cas. Toujours en jour/mois, même avec
+    MEM_DATES_US=1 : les cas sont écrits ainsi ; la valeur d'avant revient à la fin."""
+    global DATES_US
+    dates_us_avant, DATES_US = DATES_US, False
+    try:
+        return _selftest()
+    finally:
+        DATES_US = dates_us_avant
+
+
+def _selftest() -> int:
+    global MODE_CODE, K_RECLASSE, LONGUEUR_RECLASSE, CODE_REGROUPE, DATES_US
     FAUX = "Zq8xPw3LmN" + "7vRt2YkB9c"  # valeur piège coupée : aucun scanner de secrets ne la prend pour vraie
     import tempfile
 
@@ -2313,6 +2377,45 @@ def selftest() -> int:
         and (periode_de("depuis le 1/2", ref) or ("?",))[0] == "2026-02-01")
     cas(tr("dates de la question : la date sort des mots cherchés", "question dates: the date leaves the search words"),
         periode_de("sauvegarde le 12 novembre", ref)[2] == "sauvegarde")
+    anglais = {"on November 12": ("2026-11-12", "2026-11-12"), "on Nov 12, 2026": ("2026-11-12", "2026-11-12"),
+               "on the 12th of november backup": ("2026-11-12", "2026-11-12"), "dec 1st": ("2026-12-01", "2026-12-01"),
+               "from November 3 to November 5": ("2026-11-03", "2026-11-05"),
+               "between November 3 and 5": ("2026-11-03", "2026-11-05"),
+               "from the 3rd to the 5th of november": ("2026-11-03", "2026-11-05"),
+               "end of october": ("2026-10-21", "2026-10-31"), "the beginning of october": ("2026-10-01", "2026-10-10"),
+               "since the end of september": ("2026-09-21", "2026-11-30"), "two days ago": ("2026-11-28", "2026-11-28"),
+               "a day ago": ("2026-11-29", "2026-11-29"), "il y a deux jours": ("2026-11-28", "2026-11-28"),
+               "3 weeks ago": ("2026-11-09", "2026-11-15"), "il y a 2 semaines": ("2026-11-16", "2026-11-22"),
+               "the last two weeks": ("2026-11-16", "2026-11-30"), "les 2 dernières semaines": ("2026-11-16", "2026-11-30"),
+               "on may 5": ("2026-05-05", "2026-05-05"), "between may 3 and 5": ("2026-05-03", "2026-05-05"),
+               "nov 3-5": ("2026-11-03", "2026-11-05"), "nov 3rd-5th": ("2026-11-03", "2026-11-05"),
+               "between Nov 28 and Dec 2": ("2026-11-28", "2026-12-02"), "may 3rd": ("2026-05-03", "2026-05-03"),
+               "may 3, 2026": ("2026-05-03", "2026-05-03")}
+    cas(tr("dates de la question en anglais : mois devant, 12th, end of, nombres en lettres, semaines",
+           "question dates in English: month first, 12th, end of, number words, weeks"),
+        all((periode_de(q, ref) or ("?", "?"))[:2] == v for q, v in anglais.items())
+        and periode_de("on the 12th of november backup", ref)[2] == "backup")
+    cas(tr("dates de la question : « we may 3 », « codec 5 », « session may 5 », « mars 3 fois »… ne sont pas des dates",
+           "question dates: « we may 3 », « codec 5 », « session may 5 », « mars 3 fois »… are not dates"),
+        all(periode_de(q, ref) is None for q in ("we may 3 times retry", "may 5 backup", "sept jours", "1/2 tests",
+                                                 "codec 5 bug", "grammar 2 rules", "the session may 5 hang",
+                                                 "migration may 2 times", "mars 3 fois", "may 3 and 5 tests")))
+    try:
+        DATES_US = True
+        cas(tr("MEM_DATES_US=1 : « 11/12 » = 12 novembre, dans la question et en tête de passage",
+               "MEM_DATES_US=1: « 11/12 » = November 12, in the question and at the head of a passage"),
+            (periode_de("on 11/12", ref) or ("?",))[:2] == ("2026-11-12", "2026-11-12")
+            and date_du_passage("- 11/12 relay", "2026-11-30") == "2026-11-12"
+            and date_du_passage("- 11/25 relay", "2026-11-30") == "2026-11-25"
+            and date_du_passage("- 25/11 relay", "2026-11-30") is None and periode_de("on 25/11", ref) is None
+            and periode_de("1/2 tests", ref) is None)
+    finally:
+        DATES_US = False  # selftest() remet la valeur d'avant à la fin
+    cas(tr("sans MEM_DATES_US : « 11/12 » = 11 décembre", "without MEM_DATES_US: « 11/12 » = December 11"),
+        (periode_de("on 11/12", ref) or ("?",))[:2] == ("2026-12-11", "2026-12-11")
+        and date_du_passage("- 11/12 relay", "2026-11-30") == "2026-12-11")
+    cas(tr("récence et mots vides en anglais : « latest », « what did we »", "English recency and stop words"),
+        "latest" in RECENT and "last" not in RECENT and termes_de("what did we deploy latest") == ["deploy"])
 
     # Entrée de la ligne de commande : --dossier avant ou après la sous-commande ; synonymes.txt hors UTF-8.
     import contextlib

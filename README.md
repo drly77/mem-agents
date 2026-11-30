@@ -59,6 +59,8 @@ mem search "who is allowed to deploy?"       # search
 mem search --fast "database migration"       # no reranking: ~0.3 s
 mem search --in project/ "relay"             # only this subfolder (or one note: project/x.md)
 mem search --json "relay" | jq -r .ref      # one JSON line per result, for scripts (also: recall, code)
+mem search "backup last week"               # a date in the question (November 12, the 12th of November, end of October,
+                                             # 3 weeks ago, 12/11…) brings up what was written at that time
 mem show project/deploiement.md:12           # show a passage in context
 mem add --type feedback "title" < text       # add a note
 mem status                                   # notes, passages, lines withheld as secrets
@@ -398,6 +400,7 @@ visible. The safest thing is still to never write a secret into agent memory.
 |---|---|
 | `MEM_DIR` | memory directory |
 | `MEM_LANG` | `en` or `fr`: language of help and messages (default: from `LC_ALL`, `LC_MESSAGES`, `LANG`; English) |
+| `MEM_DATES_US` | `1`: « 11/12 » reads month/day (November 12), in questions and at the head of passages (default: day/month) |
 | `MEM_DB` | index database (default `~/.local/share/mem/<project>.db`, mode 0600) |
 | `MEM_SENS=0` | no search by meaning |
 | `MEM_SENS_URL` | Ollama endpoint (`http://127.0.0.1:11434/api/embed`) |

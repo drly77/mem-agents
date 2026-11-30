@@ -64,6 +64,8 @@ mem chercher "qui a le droit de déployer ?"
 mem chercher --vite "migration base"        # sans reclassement : ~0,3 s
 mem chercher --dans project/ "relais"       # seulement ce sous-dossier (ou une note : project/x.md)
 mem chercher --json "relais" | jq -r .ref   # une ligne JSON par résultat, pour un script (aussi : retrouver, code)
+mem chercher "sauvegarde la semaine dernière"  # une date dans la question (le 12/11, fin octobre, il y a 2 semaines,
+                                             # November 12, 3 weeks ago…) fait remonter ce qui a été écrit à ce moment-là
 mem voir project/deploiement.md:12
 mem ajouter --type feedback "titre" < texte
 mem etat                                     # notes, passages, lignes écartées comme secrets
@@ -409,6 +411,7 @@ est requis » et reste visible. Le plus sûr reste de ne jamais écrire de secre
 |---|---|
 | `MEM_DIR` | dossier mémoire |
 | `MEM_LANG` | `fr` ou `en` : langue de l'aide et des messages (défaut : d'après `LC_ALL`, `LC_MESSAGES`, `LANG` ; anglais) |
+| `MEM_DATES_US` | `1` : « 11/12 » se lit mois/jour (12 novembre), dans les questions et en tête des passages (défaut : jour/mois) |
 | `MEM_DB` | base de l'index (sinon `~/.local/share/mem/<projet>.db`, 0600) |
 | `MEM_SENS=0` | sans recherche par le sens |
 | `MEM_SENS_URL` | adresse d'Ollama (`http://127.0.0.1:11434/api/embed`) |
