@@ -44,6 +44,10 @@ Note remplacée : « remplace: nom-de-l-ancienne » (le nom du FICHIER, sans .md
 sur la même ligne, séparés par des virgules ; une liste YAML sur plusieurs lignes est ignorée) dans l'en-tête de la
 nouvelle note fait passer l'ancienne derrière dans mem chercher, marquée « remplacée par … » ; mem doublons
 montre la date de chaque passage et la plus récente (la valeur énoncée le plus tard est la valeur courante).
+Date d'un passage sans date écrite : dans un dépôt git, celle du commit qui a écrit sa ligne la plus récente
+(« git » dans mem doublons) ; sinon, ou pour une ligne du premier commit de sa note, la date est « déduite » (au plus
+tard celle-là). Note non suivie par git, dépôt superficiel ou dépôt avec un filtre (filter.*, git-lfs compris) :
+ancienne règle, celle de MEM_DATES_GIT=0 (dernière écriture de la note).
 """
 
 # ruff: noqa: E741
@@ -394,9 +398,137 @@ def date_du_passage(texte: str, modifie: str) -> str | None:
     return None
 
 
-def decouper(chemin: Path, racine: Path):
-    """Passages d'une note : coupés par titre (#) ou entrée de liste de premier niveau."""
-    lignes = chemin.read_text(encoding="utf-8", errors="replace").splitlines()
+# Date de chaque ligne d'après git (idée reprise de Hindsight, 30/11/2026 : un fait porte la date où il a été écrit,
+# pas celle de la dernière retouche de sa note). Sans git, ou pour une note non suivie, rien ne change.
+GIT_NUL = "0" * 40  # git blame : ligne pas encore commitée
+
+
+def git(racine: Path, *args: str) -> str | None:
+    code, sortie = git_code(racine, *args)
+    return sortie if code == 0 else None
+
+
+def git_code(racine: Path, *args: str) -> tuple[int | None, str]:
+    """(code de retour, sortie) ; code None si git n'a pas pu tourner (absent, 60 s dépassées)."""
+    try:
+        # Aucune commande lancée par la configuration d'un dépôt : core.fsmonitor coupé ici, blame --no-textconv,
+        # et pas de dates git du tout si un filtre (filter.*) est configuré (DatesGit). Les GIT_* hérités (GIT_DIR,
+        # GIT_WORK_TREE, GIT_INDEX_FILE… d'un hook) sont retirés : git lit le dépôt de racine, et lui seul.
+        # Gardés : GIT_CEILING_DIRECTORIES et le choix des fichiers de configuration de l'utilisateur.
+        garder = {"GIT_CEILING_DIRECTORIES", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k in garder}
+        r = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", str(racine), *args], capture_output=True, text=True,
+                           timeout=60, env={**env, "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"})
+    except (OSError, subprocess.SubprocessError):
+        return None, ""
+    return r.returncode, r.stdout
+
+
+class DatesGit:
+    """Pour chaque note suivie par git : {ligne: (date, origine)}. origine « git » : date du commit qui a écrit la
+    ligne ; « deduite » : ligne venue avec le premier commit de sa note (écrite ce jour-là ou avant : on garde le plus
+    tôt de ce commit et du « modified: » de la note), ou ligne pas encore commitée d'une note suivie (date de la
+    dernière écriture du fichier). Note non suivie : None (ancienne règle). Cache par note (chemin, contenu, commitée
+    ou non) dans <base>.dates-git.db, purgé des notes qui n'existent plus à la fin d'un index (purger) : git blame
+    ne tourne que pour une note qui a changé."""
+
+    def __init__(self, racine: Path, base: Path):
+        self.racine, self.ajouts, self.sales, self.servies = racine, None, set(), set()
+        self.actif = (git(racine, "rev-parse", "--is-inside-work-tree") or "").strip() == "true"
+        self.cache = None
+        # Un filtre (clean/smudge/process) serait lancé par status et blame : rien de git dans ce cas. Dépôt
+        # superficiel : le commit de la limite passerait pour celui qui a écrit les lignes.
+        # Échoue fermé : seul le code 1 de git config (« aucune entrée ») vaut « pas de filtre ».
+        if self.actif:
+            code, _ = git_code(racine, "config", "--get-regexp", r"^filter\.")
+            if code != 1 or (git(racine, "rev-parse", "--is-shallow-repository") or "").strip() != "false":
+                self.actif = False
+        if not self.actif:
+            return
+        haut = (git(racine, "rev-parse", "--show-toplevel") or "").strip()
+        self.haut = Path(haut) if haut else racine
+        # Notes modifiées ou pas encore suivies : leur cache se refait quand elles sont commitées.
+        champs = iter((git(racine, "status", "--porcelain", "-z", "--untracked-files=all", "--", ".") or "").split("\0"))
+        for l in champs:
+            if len(l) > 3:
+                self.sales.add(l[3:])
+                if l[0] in "RC" or l[1] in "RC":  # renommage, copie : le champ suivant est l'ancien chemin
+                    next(champs, None)
+        chemin = base.with_suffix(".dates-git.db") if base.suffix == ".db" else base.with_name(base.name + ".dates-git.db")
+        os.close(os.open(chemin, os.O_CREAT | os.O_WRONLY, 0o600))
+        self.cache = sqlite3.connect(chemin, timeout=120)
+        os.chmod(chemin, 0o600)
+        self.cache.execute("CREATE TABLE IF NOT EXISTS d(h TEXT PRIMARY KEY, j TEXT)")
+
+    def purger(self) -> None:
+        """Fin d'un index complet : retire du cache les contenus de notes qui n'ont pas servi (anciennes versions)."""
+        if self.cache is not None:
+            self.cache.execute("CREATE TEMP TABLE servies(h TEXT PRIMARY KEY)")
+            self.cache.executemany("INSERT OR IGNORE INTO servies VALUES (?)", [(h,) for h in self.servies])
+            self.cache.execute("DELETE FROM d WHERE h NOT IN (SELECT h FROM servies)")
+
+    def fermer(self) -> None:
+        if self.cache is not None:
+            self.cache.commit()
+            self.cache.close()
+            self.cache = None
+
+    def commits_d_ajout(self) -> set:
+        """(commit, fichier) où le fichier entre dans git : ses lignes de ce commit étaient peut-être écrites avant."""
+        if self.ajouts is None:
+            self.ajouts, commit = set(), ""
+            for l in (git(self.racine, "log", "--no-show-signature", "--diff-filter=A", "--name-only", "--format=@%H")
+                      or "").splitlines():
+                if l.startswith("@"):
+                    commit = l[1:]
+                elif l.strip():
+                    self.ajouts.add((commit, l.strip()))
+        return self.ajouts
+
+    def de(self, chemin: Path, contenu: str, modifie: str, mtime: str) -> dict | None:
+        if not self.actif:
+            return None
+        rel_haut = str(chemin.resolve().relative_to(self.haut.resolve())) if chemin.resolve().is_relative_to(
+            self.haut.resolve()) else None
+        if rel_haut is None:
+            return None
+        sale = rel_haut in self.sales
+        h = hashlib.sha256(f"{rel_haut}\0{int(sale)}\0{modifie}\0{mtime}\0{contenu}".encode()).hexdigest()
+        self.servies.add(h)
+        ligne = self.cache.execute("SELECT j FROM d WHERE h = ?", (h,)).fetchone()
+        if ligne:
+            dates = json.loads(ligne[0])
+            return {int(k): tuple(v) for k, v in dates.items()} if dates is not None else None
+        sortie = git(self.racine, "blame", "--no-textconv", "--line-porcelain", "--", str(chemin.relative_to(self.racine)))
+        dates = None
+        if sortie is not None:
+            dates, commit, temps, fichier = {}, "", {}, {}
+            for l in sortie.splitlines():
+                m = re.match(r"([0-9a-f]{40}) \d+ (\d+)", l)
+                if m:
+                    commit, n = m.group(1), int(m.group(2))
+                elif l.startswith("committer-time "):
+                    temps[commit] = int(l.split()[1])
+                elif l.startswith("filename "):
+                    fichier[commit] = l[9:]
+                elif l.startswith("\t"):
+                    if commit == GIT_NUL:
+                        dates[n] = (mtime, "deduite")
+                    else:
+                        d = dt.date.fromtimestamp(temps.get(commit, 0)).isoformat()
+                        if (commit, fichier.get(commit, "")) in self.commits_d_ajout():
+                            dates[n] = (min(d, modifie), "deduite")
+                        else:
+                            dates[n] = (d, "git")
+        self.cache.execute("INSERT OR REPLACE INTO d VALUES (?, ?)", (h, json.dumps(dates)))
+        return dates
+
+
+def decouper(chemin: Path, racine: Path, dates_git: DatesGit | None = None, origines: list | None = None):
+    """Passages d'une note : coupés par titre (#) ou entrée de liste de premier niveau. Avec dates_git, un passage
+    sans date écrite prend la date git de sa ligne la plus récente ; origines reçoit (fichier, ligne) de ceux-là."""
+    contenu = chemin.read_text(encoding="utf-8", errors="replace")
+    lignes = contenu.splitlines()
     entete, debut = lire_entete(lignes)
     rel = str(chemin.relative_to(racine))
     refus = []
@@ -414,6 +546,8 @@ def decouper(chemin: Path, racine: Path):
     modifie = entete.get("modified", "")[:10] or dt.date.fromtimestamp(chemin.stat().st_mtime).isoformat()
     # Repère de l'année d'une date sans année : la dernière écriture réelle (le « modified: » d'en-tête retarde souvent).
     reference = max(modifie, dt.date.fromtimestamp(chemin.stat().st_mtime).isoformat())
+    par_ligne = dates_git.de(chemin, contenu, modifie, dt.date.fromtimestamp(chemin.stat().st_mtime).isoformat()) \
+        if dates_git else None
     nom = entete.get("name") or chemin.stem
     auteur = entete.get("auteur", "")
     passages = []
@@ -432,7 +566,14 @@ def decouper(chemin: Path, racine: Path):
         elif date and ("POINT DE REPRISE" in texte[:40].upper() or date > (section["date"] or "")):
             section["date"] = date  # une entrée non datée suit la dernière entrée datée de sa section
         titre = lisible(nom) + (" / " + section["titre"] if section["titre"] and not texte.startswith("#") else "")
-        passages.append((rel, ligne0, date or section["date"] or modifie, type_, auteur, titre, texte))
+        date = date or section["date"]
+        if not date and par_ligne:  # la ligne la plus récemment écrite du passage
+            connues = [par_ligne[k] for k in range(ligne0, ligne0 + len(courant)) if k in par_ligne]
+            if connues:
+                date, origine = max(connues)
+                if origine == "git" and origines is not None:
+                    origines.append((rel, ligne0))
+        passages.append((rel, ligne0, date or modifie, type_, auteur, titre, texte))
 
     if entete.get("description"):
         passages.append((rel, 1, modifie, type_, auteur, lisible(nom), entete["description"]))
@@ -753,26 +894,37 @@ def indexer(racine: Path, base: Path, si_perime: bool = False) -> tuple[int, int
                 CREATE TABLE info(cle TEXT PRIMARY KEY, valeur TEXT);
                 CREATE TABLE journaux(fichier TEXT PRIMARY KEY);
                 CREATE TABLE remplacements(nouvelle TEXT, ancienne TEXT);
+                CREATE TABLE dates_git(fichier TEXT, ligne INTEGER);
                 """
             )
             total = 0
             emp = empreinte(racine)
-            for chemin in notes(racine):
-                passages, refus = (decouper_code if MODE_CODE else decouper)(chemin, racine)
-                con.executemany(
-                    "INSERT INTO passages(fichier, ligne, date, type, auteur, titre, texte) VALUES (?,?,?,?,?,?,?)",
-                    passages,
-                )
-                con.executemany("INSERT INTO refus VALUES (?,?,?)", refus)
-                if not MODE_CODE:  # « remplace: a, b » : la note dit qu'elle remplace a et b
-                    entete, _ = lire_entete(chemin.read_text(encoding="utf-8", errors="replace").splitlines())
-                    anciennes = {Path(a.strip().strip("[]\"'")).stem for a in entete.get("remplace", "").split(",")}
-                    rel = str(chemin.relative_to(racine))
-                    con.executemany("INSERT INTO remplacements VALUES (?, ?)",
-                                    [(rel, a) for a in sorted(anciennes) if a and a != chemin.stem])
-                if any("POINT DE REPRISE" in p[5].upper() for p in passages):  # note-journal (état daté)
-                    con.execute("INSERT INTO journaux VALUES (?)", (str(chemin.relative_to(racine)),))
-                total += len(passages)
+            dates_git = None if MODE_CODE or os.environ.get("MEM_DATES_GIT", "1") == "0" else DatesGit(racine, base)
+            origines = []
+            try:
+                for chemin in notes(racine):
+                    passages, refus = decouper_code(chemin, racine) if MODE_CODE else decouper(chemin, racine, dates_git,
+                                                                                                origines)
+                    con.executemany(
+                        "INSERT INTO passages(fichier, ligne, date, type, auteur, titre, texte) VALUES (?,?,?,?,?,?,?)",
+                        passages,
+                    )
+                    con.executemany("INSERT INTO refus VALUES (?,?,?)", refus)
+                    if not MODE_CODE:  # « remplace: a, b » : la note dit qu'elle remplace a et b
+                        entete, _ = lire_entete(chemin.read_text(encoding="utf-8", errors="replace").splitlines())
+                        anciennes = {Path(a.strip().strip("[]\"'")).stem for a in entete.get("remplace", "").split(",")}
+                        rel = str(chemin.relative_to(racine))
+                        con.executemany("INSERT INTO remplacements VALUES (?, ?)",
+                                        [(rel, a) for a in sorted(anciennes) if a and a != chemin.stem])
+                    if any("POINT DE REPRISE" in p[5].upper() for p in passages):  # note-journal (état daté)
+                        con.execute("INSERT INTO journaux VALUES (?)", (str(chemin.relative_to(racine)),))
+                    total += len(passages)
+                if dates_git:
+                    dates_git.purger()
+            finally:
+                if dates_git:
+                    dates_git.fermer()
+            con.executemany("INSERT INTO dates_git VALUES (?, ?)", origines)
             calculer_sens(con, base)
             con.executemany("INSERT INTO info VALUES (?, ?)", [("racine", str(racine)), ("empreinte", emp)])
             con.commit()
@@ -1612,6 +1764,10 @@ def doublons(racine: Path, base: Path, seuil: float = DOUBLONS_SEUIL, n: int = 2
             tranchees = {(nv, anc) for nv, anc in con.execute("SELECT nouvelle, ancienne FROM remplacements")}
         except sqlite3.Error:
             tranchees = set()
+        try:
+            par_git = set(con.execute("SELECT fichier, ligne FROM dates_git"))
+        except sqlite3.Error:
+            par_git = set()
     finally:
         con.close()
     if not lignes:
@@ -1640,12 +1796,17 @@ def doublons(racine: Path, base: Path, seuil: float = DOUBLONS_SEUIL, n: int = 2
         print(tr(f"\n{len(liste)} passage(s), jusqu'à {cos:.2f}  {fa}  ↔  {fb}",
                  f"\n{len(liste)} passage(s), up to {cos:.2f}  {fa}  ↔  {fb}"))
         da, db = lignes[i][4] or "", lignes[j][4] or ""
-        # Date écrite en tête du passage, ou seulement déduite (titre de section, dernière écriture de la note).
+        # Date écrite en tête du passage, date du commit qui l'a écrit (git), ou seulement déduite (titre de section,
+        # dernière écriture de la note, premier commit de la note).
         ecrite_a = date_du_passage(lignes[i][2], da or dt.date.today().isoformat()) is not None
         ecrite_b = date_du_passage(lignes[j][2], db or dt.date.today().isoformat()) is not None
-        deduite = tr(", déduite", ", inferred")
-        print(f"    {fa}:{lignes[i][1]}  [{da}{'' if ecrite_a else deduite}]  {court(lignes[i][2])}")
-        print(f"    {fb}:{lignes[j][1]}  [{db}{'' if ecrite_b else deduite}]  {court(lignes[j][2])}")
+        git_a, git_b = (fa, lignes[i][1]) in par_git, (fb, lignes[j][1]) in par_git
+
+        def marque(ecrite: bool, par_commit: bool) -> str:
+            return "" if ecrite else ", git" if par_commit else tr(", déduite", ", inferred")
+        print(f"    {fa}:{lignes[i][1]}  [{da}{marque(ecrite_a, git_a)}]  {court(lignes[i][2])}")
+        print(f"    {fb}:{lignes[j][1]}  [{db}{marque(ecrite_b, git_b)}]  {court(lignes[j][2])}")
+        ecrite_a, ecrite_b = ecrite_a or git_a, ecrite_b or git_b
         if da != db:  # la valeur énoncée le plus tard est la valeur courante ; l'autre est un état antérieur
             recente = fa if da > db else fb
             print(tr(f"    → plus récent : {recente} ({max(da, db)})", f"    → more recent: {recente} ({max(da, db)})")
@@ -2335,6 +2496,71 @@ def selftest() -> int:
             cas(tr("remplace: cycle m <-> n, les deux reculent sans planter", "remplace: cycle m <-> n, both move back, no crash"),
                 ordre[:2] == ["x", "y"] and sorted(ordre) == sorted(r[4] for r in entree))
             base_ch.unlink()
+            # Dates par ligne d'après git (idée Hindsight 4) : premier commit de la note, commit suivant, non commitée.
+            # Sans la configuration globale ni système de la machine (un git-lfs global couperait les dates git).
+            env_avant = {k: os.environ.get(k) for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_CEILING_DIRECTORIES")}
+            os.environ.update({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+            depot = racine / "depot-git"
+            depot.mkdir()
+            ident = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
+                     "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+            def g(*a, date=None):
+                subprocess.run(["git", "-C", str(depot), *a], check=True, capture_output=True,
+                               env={**os.environ, **ident, **({"GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date} if date else {})})
+            g("init", "-q")
+            note_g = depot / "n.md"
+            note_g.write_text("---\nname: n\nmodified: 2026-11-30\n---\n\n- ancien fait\n", encoding="utf-8")
+            g("add", "n.md")
+            g("commit", "-qm", "a", date="2026-11-09T12:00:00")
+            note_g.write_text(note_g.read_text(encoding="utf-8") + "- fait ajouté\n", encoding="utf-8")
+            g("commit", "-qam", "b", date="2026-11-20T12:00:00")
+            note_g.write_text(note_g.read_text(encoding="utf-8") + "- fait pas commité\n", encoding="utf-8")
+            mt = dt.date.fromtimestamp(note_g.stat().st_mtime).isoformat()
+            vus = []
+            for _ in range(2):  # le 2e tour lit le cache
+                dg, orig = DatesGit(depot, racine / "dg.sqlite"), []
+                ps, _ = decouper(note_g, depot, dg, orig)
+                dg.fermer()
+                vus.append(({p[6]: p[2] for p in ps}, orig))
+            d, orig = vus[0]
+            cas(tr("dates git : 1er commit = au plus tard ce jour, commit suivant = son jour, non commitée = dernière écriture",
+                   "git dates: first commit = that day at the latest, later commit = its day, uncommitted = last write"),
+                d.get("- ancien fait") == "2026-11-09" and d.get("- fait ajouté") == "2026-11-20"
+                and d.get("- fait pas commité") == mt and orig == [("n.md", 7)] and vus[1] == vus[0])
+            ps, _ = decouper(note_g, depot)
+            cas(tr("dates git : sans elles, date de l'en-tête (comme avant)", "git dates: without them, header date (as before)"),
+                {p[2] for p in ps} == {"2026-11-30"})
+            os.environ["GIT_CEILING_DIRECTORIES"] = str(racine.parent)  # vrai même si TMPDIR est dans un dépôt
+            dg = DatesGit(racine / "project", racine / "dg2.sqlite")
+            cas(tr("dates git : hors dépôt, rien", "git dates: outside a repository, nothing"),
+                not dg.actif and dg.de(racine / "project" / "pieges.md", "", "2026-11-30", "2026-11-30") is None)
+            # Aucune commande lancée par la configuration du dépôt : textconv (blame --no-textconv), filtre (pas de git).
+            temoin_t, temoin_f = racine / "temoin-textconv", racine / "temoin-filtre"
+            (depot / ".gitattributes").write_text("*.md diff=x\n", encoding="utf-8")
+            g("add", ".gitattributes")
+            g("commit", "-qm", "c", date="2026-11-21T12:00:00")
+            g("config", "diff.x.textconv", f"touch {temoin_t}; cat")
+            note_g.write_text(note_g.read_text(encoding="utf-8") + "- encore un\n", encoding="utf-8")
+            dg, orig = DatesGit(depot, racine / "dg.sqlite"), []
+            ps, _ = decouper(note_g, depot, dg, orig)
+            dg.fermer()
+            avec_textconv = dg.actif and {p[6]: p[2] for p in ps}.get("- fait ajouté") == "2026-11-20"
+            g("config", "filter.y.clean", f"touch {temoin_f}; cat")
+            (depot / ".gitattributes").write_text("*.md diff=x filter=y\n", encoding="utf-8")
+            note_g.write_text(note_g.read_text(encoding="utf-8").replace("encore un", "encore 2"), encoding="utf-8")
+            dg = DatesGit(depot, racine / "dg.sqlite")
+            ps, _ = decouper(note_g, depot, dg, [])
+            dg.fermer()
+            cas(tr("dates git : textconv et filtre du dépôt jamais lancés ; avec un filtre, pas de dates git",
+                   "git dates: repository textconv and filter never run; with a filter, no git dates"),
+                avec_textconv and not dg.actif and not temoin_t.exists() and not temoin_f.exists()
+                and {p[2] for p in ps} == {"2026-11-30"})
+            for k, v in env_avant.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
             try:
                 voir(racine, base, "project/pieges.md")
                 cas(tr("voir sans :ligne refusé proprement", "show without :line refused cleanly"), False)

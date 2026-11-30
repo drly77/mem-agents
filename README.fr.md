@@ -69,6 +69,8 @@ mem etat                                     # notes, passages, lignes écartée
 mem doublons                                 # notes qui se répètent ou se contredisent (par le sens), avec la date de chaque passage
                                              # une note plus récente peut dire « remplace: nom-du-fichier-ancien » (sans .md) en tête :
                                              # mem chercher montre alors l'ancienne après elle, marquée « remplacée par … »
+                                             # dans un dépôt git, un passage sans date prend celle du commit qui a
+                                             # écrit sa ligne la plus récente (MEM_DATES_GIT=0 : date du fichier)
 mem voisins project/x.md                     # notes qui disent déjà ce que dit x.md (hook : integration/mem-voisins-hook.py)
 mem perimes                                  # renvois morts : chemin, fichier, commit, note de l'index
 mem bench questions.tsv                      # top 1, top 3, MRR sur vos propres questions
