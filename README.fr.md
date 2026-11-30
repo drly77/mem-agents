@@ -70,6 +70,7 @@ mem voir project/deploiement.md:12           # finit par « Liée à : … », l
 mem liens project/deploiement.md             # notes qu'elle cite ([[nom]], [titre](x.md)), notes qui la citent, sa ligne
                                              # de l'index, remplacements ; --niveaux 2 : les notes liées à celles-là
                                              # (le classement de mem chercher ne change pas)
+                                             # hook : après une retouche de note, l'agent voit les notes qui la citent (une fois par session)
 mem ajouter --type feedback "titre" < texte
 mem etat                                     # notes, passages, lignes écartées comme secrets
 mem doublons                                 # notes qui se répètent ou se contredisent (par le sens), avec la date de chaque passage

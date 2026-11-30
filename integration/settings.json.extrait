@@ -8,7 +8,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Write",
+        "matcher": "Edit|Write",
         "hooks": [{ "type": "command", "command": "python3 ~/.claude/hooks/mem-voisins.py", "timeout": 90 }]
       }
     ]

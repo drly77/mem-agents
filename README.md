@@ -64,6 +64,7 @@ mem search "backup last week"               # a date in the question (November 1
 mem show project/deploiement.md:12           # show a passage in context, ending with « Linked to: … »
 mem links project/deploiement.md             # notes it cites ([[name]], [title](x.md)), notes citing it, its index line,
                                              # replacements; --depth 2 for the notes linked to those (search ranking unchanged)
+                                             # hook: after an edit to a note, the agent sees the notes citing it (once per session)
 mem add --type feedback "title" < text       # add a note
 mem status                                   # notes, passages, lines withheld as secrets
 mem duplicates                               # notes that repeat or contradict each other (by meaning), with the date of each passage
