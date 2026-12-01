@@ -116,6 +116,28 @@ cite them. Click a note to see its description and its links; a replaced note is
 *A demo memory with made-up notes. The page is a single local file that loads nothing from the network; it holds
 your paths and note descriptions, so do not publish it as is.*
 
+### An Obsidian vault, or any other folder of notes
+
+`mem` is not limited to Claude Code's memory: it indexes any folder of Markdown notes. In our setup, the
+team's **Obsidian** vault (about a thousand notes) is part of the stack of our development projects, and
+the agents search it with the same command as their memory.
+
+```
+mkdir -p ~/.config/mem
+echo ~/Obsidian/MyVault >> ~/.config/mem/dossiers           # one folder per line
+echo ~/Obsidian/MyVault/Personal >> ~/.config/mem/exclus    # never indexed
+mem search --all "handover plan"                            # the project's memory, then each listed folder
+mem --dir ~/Obsidian/MyVault search "handover plan"         # this folder only
+```
+
+- Each folder has its own index, and results are given folder by folder.
+- Note headers (type, date) are read as in the memory; **Obsidian** links (`[[note]]`, `[[note|alias]]`,
+  `[[note#heading]]`, to a note in a subfolder) are followed by `mem links` and `mem graph`.
+  An embedded image (`![[image.png]]`) is shown by `mem links` as a link without a note.
+- A line that looks like a secret does not enter the index, as in the memory; this filter lets some through
+  (see "Secrets").
+- The vault's documents (PDF, Word…) are searched too, once `doc-md` is installed (see below).
+
 ## Why this tool
 
 `mem` came out of a cost problem as much as a search problem. In Claude Code, **every turn rereads the
@@ -408,6 +430,16 @@ with the code ("a padlock on the disk" for a file lock). The right file then doe
 the 20 candidates mem hands to the reranker, which therefore cannot lift it. On set 1 it is the other
 way round; on average, `mem code` and **memtomem** with our reranker are even
 (0.92).
+
+**What about graphify?** **graphify** does a different job: it turns a folder (code, docs, images…) into a
+**queryable knowledge graph**, for instance to **understand the architecture** of a codebase you are new to
+(its own words); `mem code` is for **finding the file** that does something. The two complement each other,
+like **Obsidian** and `mem` for notes: Obsidian is where notes are written and linked, `mem` is how you find
+the right one. We still asked our 80 "where is the code that…" questions to `graphify query` (0.4.23, graph
+built by `graphify update`, no language model; its mode enriched by a language model was not tried): its
+answer is a piece of the graph, not a ranked list of files, and it rarely led to the right file (first once
+out of 80; the same file, one of the most connected in the repository, came first on 57 questions). That is
+not what graphify sets out to do, so it is not in the tables, next to the other tools.
 
 Time per search: 0.3 s with `--fast`, about 6 s with the reranker (20 passages rescored,
 as for notes). Grouping small pieces was chosen after running set 2 (it scored 0.85 without), so that set is

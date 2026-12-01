@@ -124,6 +124,28 @@ un trait en tirets.
 *Mémoire de démonstration, aux notes inventées (en anglais). La page est un seul fichier local, qui ne charge
 rien du réseau ; elle contient vos chemins et les descriptions de vos notes : ne la publiez pas telle quelle.*
 
+### Un coffre Obsidian, ou tout autre dossier de notes
+
+`mem` ne se limite pas à la mémoire de Claude Code : il indexe n'importe quel dossier de notes Markdown.
+Chez nous, le coffre **Obsidian** de l'équipe (environ un millier de notes) fait partie de la pile de
+nos projets de développement, et les agents y cherchent avec la même commande que dans leur mémoire.
+
+```
+mkdir -p ~/.config/mem
+echo ~/Obsidian/MonCoffre >> ~/.config/mem/dossiers           # un dossier par ligne
+echo ~/Obsidian/MonCoffre/Perso >> ~/.config/mem/exclus       # jamais indexé
+mem chercher --tous "plan de reprise"                         # la mémoire du projet, puis chaque dossier déclaré
+mem --dossier ~/Obsidian/MonCoffre chercher "plan de reprise" # ce dossier seul
+```
+
+- Chaque dossier a son propre index, et les résultats sont donnés dossier par dossier.
+- L'en-tête des notes (type, date) est lu comme dans la mémoire ; les liens d'**Obsidian** (`[[note]]`,
+  `[[note|alias]]`, `[[note#titre]]`, vers une note d'un sous-dossier) sont suivis par `mem liens` et `mem graphe`.
+  Une image intégrée (`![[image.png]]`) est montrée par `mem liens` comme un lien sans note.
+- Une ligne qui ressemble à un secret n'entre pas dans l'index, comme dans la mémoire ; ce filtre en laisse
+  passer (voir « Secrets »).
+- Les documents du coffre (PDF, Word…) sont cherchés aussi, une fois `doc-md` installé (voir plus bas).
+
 ## Pourquoi cet outil
 
 `mem` est né d'un problème de coût autant que de recherche. Dans Claude Code, **chaque échange
@@ -424,6 +446,17 @@ sans aucun mot commun avec le code (« un cadenas posé sur le disque » pour un
 bon fichier n'entre alors pas dans les 20 candidats que mem donne au reclasseur, qui ne peut donc
 pas le remonter. Sur le jeu 1, c'est l'inverse ; en moyenne, `mem code` et **memtomem** avec notre
 reclasseur se valent (0,92).
+
+**Et graphify ?** **graphify** fait un autre travail : il transforme un dossier (code, documents, images…) en
+un **graphe de connaissances** que l'on interroge, par exemple pour **comprendre l'architecture** d'un code
+que l'on découvre (ce sont ses propres termes) ; `mem code` sert à **trouver le fichier** qui fait quelque
+chose. Les deux se complètent, comme **Obsidian** et `mem` pour les notes : Obsidian sert à écrire et relier
+les notes, `mem` à y retrouver la bonne. Nous avons quand même posé nos 80 questions « où est le code qui… » à
+`graphify query` (0.4.23, graphe construit par `graphify update`, sans modèle de langue ; son mode enrichi par
+un modèle de langue n'a pas été essayé) : sa réponse est un morceau du graphe, pas une liste de fichiers
+classés, et elle menait rarement au bon fichier (en tête 1 fois sur 80 ; le même fichier, l'un des plus reliés
+du dépôt, venait en tête sur 57 questions). Ce n'est pas ce que graphify cherche à faire : il n'est donc pas
+dans les tableaux, à côté des autres outils.
 
 Temps d'une recherche : 0,3 s avec `--vite`, environ 6 s avec le reclasseur (20 passages renotés,
 comme pour les notes). Le regroupement des petits morceaux a été choisi après avoir passé le jeu 2 (il faisait
