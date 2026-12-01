@@ -2756,18 +2756,41 @@ aside .vide { color: var(--doux); }
   let tenu = null, glisse = null, bouge = false, alpha = 1, anim = null;
   function relancer(a) { alpha = Math.max(alpha, a); if (!anim) anim = requestAnimationFrame(boucle); }
   function boucle() { pas(alpha); dessiner(); alpha *= 0.985; anim = alpha > 0.02 ? requestAnimationFrame(boucle) : (etiquettes(), null); }
+  // Deux doigts (écran tactile) : pincer pour zoomer, autour du point entre les doigts, qui déplace aussi la vue.
+  const doigts = new Map(); let pince = null;
+  const etatPince = () => { const [a, b] = [...doigts.values()];
+    return {d: Math.hypot(b.x - a.x, b.y - a.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2}; };
   svg.addEventListener("pointerdown", e => {
-    const g = e.target.closest(".noeud"); bouge = false; svg.setPointerCapture(e.pointerId);
+    if (e.isPrimary) { doigts.clear(); pince = null; }  // 1er contact d'un geste : oublier un doigt dont le levé s'est perdu
+    doigts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    try { svg.setPointerCapture(e.pointerId); } catch (_) { /* pointeur déjà relâché : rien à capturer */ }
+    if (doigts.size === 2) {  // le 2e doigt arrête le glissement d'une note ou de la vue, sans clic à la fin
+      tenu = null; glisse = null; bouge = true; svg.classList.remove("glisse");
+      pince = Object.assign(etatPince(), {k: vue.k, x: vue.x, y: vue.y}); return;
+    }
+    if (doigts.size > 2) return;
+    const g = e.target.closest(".noeud"); bouge = false;
     if (g) { tenu = formes.find(n => n.g === g); } else { glisse = {x: e.clientX - vue.x, y: e.clientY - vue.y}; svg.classList.add("glisse"); }
   });
   svg.addEventListener("pointermove", e => {
+    if (doigts.has(e.pointerId)) doigts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    if (pince) {
+      if (doigts.size !== 2) return;
+      const p = etatPince(), b = svg.getBoundingClientRect(), k = Math.max(.2, Math.min(4, pince.k * p.d / pince.d));
+      const wx = (pince.mx - b.left - pince.x) / pince.k, wy = (pince.my - b.top - pince.y) / pince.k;
+      vue.x = p.mx - b.left - wx * k; vue.y = p.my - b.top - wy * k; vue.k = k; appliquer(); return;
+    }
     if (tenu) { const p = versMonde(e.clientX, e.clientY); tenu.x = p.x; tenu.y = p.y; bouge = true; relancer(.3); }
     else if (glisse) { vue.x = e.clientX - glisse.x; vue.y = e.clientY - glisse.y; bouge = true; appliquer(); }
   });
-  svg.addEventListener("pointerup", e => {
-    if (tenu && !bouge) choisir(tenu.id); else if (glisse && !bouge) choisir(null);
+  const lacher = e => {
+    doigts.delete(e.pointerId);
+    if (pince) { if (!doigts.size) pince = null; return; }  // fin de pince : ni clic ni reprise du glissement
+    if (e.type === "pointerup") { if (tenu && !bouge) choisir(tenu.id); else if (glisse && !bouge) choisir(null); }
     tenu = null; glisse = null; svg.classList.remove("glisse");
-  });
+  };
+  svg.addEventListener("pointerup", lacher);
+  svg.addEventListener("pointercancel", lacher);
   for (const n of formes) n.g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choisir(n.id); } });
 
   function ligne(id) {
@@ -2889,8 +2912,9 @@ def page_graphe(donnees: dict, titre: str, racine: Path) -> str:
         "remplace": tr("Remplace", "Replaces"), "remplaceePar": tr("Remplacée par", "Replaced by"),
         "ouvrir": tr("Ouvrir la note", "Open the note"), "modifiee": tr("modifiée le", "modified"),
         "rien": tr("aucun lien", "no links"), "racine": tr("(racine)", "(root)"),
-        "aide": tr("Cliquer sur une note pour voir ses liens · glisser pour la déplacer · molette pour zoomer · Échap "
-                   "pour revenir", "Click a note to see its links · drag to move it · wheel to zoom · Esc to go back"),
+        "aide": tr("Cliquer sur une note pour voir ses liens · glisser pour la déplacer · molette ou deux doigts pour "
+                   "zoomer · Échap pour revenir",
+                   "Click a note to see its links · drag to move it · wheel or two fingers to zoom · Esc to go back"),
         "legendeTrouvee": tr("note trouvée", "found note"), "legendeVoisine": tr("note liée", "linked note"),
         "legendeRemplace": tr("remplacement", "replacement"),
         "coupees": tr("notes liées non montrées (trop nombreuses)", "linked notes not shown (too many)"),
