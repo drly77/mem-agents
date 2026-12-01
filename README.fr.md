@@ -187,6 +187,10 @@ flowchart LR
    Lancé depuis un dossier de projet (ou un de ses sous-dossiers, worktrees compris), `mem` trouve
    la mémoire Claude Code de ce projet. Ailleurs : `--dossier` ou `MEM_DIR`. Il n'ouvre jamais par
    défaut la mémoire d'un autre projet.
+   `mem --dossier ~/code/autre-projet chercher "…"` cherche dans la mémoire de ce projet depuis
+   n'importe où (`--dossier ~/code/autre-projet code "…"` cherche dans son code) ; une ligne sur
+   stderr indique la mémoire utilisée. Un dépôt git sans mémoire Claude Code est refusé au lieu
+   d'être indexé.
 
 2. **La recherche par le sens** (facultatif) : [Ollama](https://ollama.com) en local, puis
    `ollama pull bge-m3`. Sans Ollama, `mem` cherche par mots seulement, sans erreur.

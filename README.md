@@ -178,6 +178,9 @@ flowchart LR
    Run from a project directory (or any subdirectory, worktrees included), `mem` finds that
    project's Claude Code memory. Elsewhere: `--dir` or `MEM_DIR`. It never opens another
    project's memory by default.
+   `mem --dir ~/code/other-project search "…"` searches that project's memory from anywhere
+   (`--dir ~/code/other-project code "…"` searches its code); a line on stderr names the memory
+   used. A git repository without a Claude Code memory is refused instead of being indexed.
 
 2. **Search by meaning** (optional): a local [Ollama](https://ollama.com), then `ollama pull bge-m3`.
    Without Ollama, `mem` searches by words only, without error.

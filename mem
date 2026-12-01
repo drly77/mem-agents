@@ -35,6 +35,9 @@ Langue de l'aide et des messages : $MEM_LANG (fr, en), sinon la locale ; anglais
 Dossier : --dossier, sinon $MEM_DIR, sinon la mémoire Claude Code du dossier
 courant ou de l'un de ses parents (racine git commune comprise, pour les
 worktrees). Aucun repli : hors projet, donner --dossier ou MEM_DIR.
+--dossier accepte aussi le dossier d'un projet : sa mémoire Claude Code, sans
+s'y déplacer (mem --dossier ~/projets/x chercher "…" ; mem --dossier ~/projets/x
+code "…" cherche dans son code).
 Base : $MEM_DB, sinon ~/.local/share/mem/<nom du dossier>.db (0600).
 Reclassement : les 10 premiers passages sont renotés par un petit modèle local
 (sans réseau : ~3-4 s par le service mem-reclasseur, llama-server ; sans lui, pas de reclassement,
@@ -274,6 +277,34 @@ def memoire_de(dossier: Path) -> Path:
         if (racine / nom / "memory").is_dir():
             return racine / nom / "memory"
     return projets()[0] / nom / "memory"
+
+
+def dossier_demande(dossier: Path) -> tuple[Path | None, str]:
+    """--dossier (P323, 01/12/2026) : un dossier mémoire, ou un dossier de projet dont on prend la mémoire Claude Code,
+    comme si mem était lancé depuis ce projet (un worktree : celle du dépôt principal). Un dépôt git sans mémoire est
+    refusé, au lieu d'indexer tous ses .md comme des notes. Rend (dossier, message d'erreur)."""
+    d = dossier.expanduser()
+    if not d.is_dir() or any(d.resolve().is_relative_to(r.expanduser().resolve()) for r in projets()):
+        return d, ""  # dossier mémoire de Claude Code (ou absent : l'appelant le dit)
+    try:  # dossier de notes déclaré pour --tous (coffre…) : pris tel quel
+        declares = {Path(l.strip()).expanduser().resolve() for l in (Path.home() / ".config" / "mem" / "dossiers")
+                    .read_text(encoding="utf-8").splitlines() if l.strip()}
+    except (OSError, ValueError):
+        declares = set()
+    if d.resolve() in declares:
+        return d, ""
+    for c in dict.fromkeys([d.absolute(), d.resolve(), depot_principal(d.resolve())]):
+        m = memoire_de(c)
+        if m.is_dir():
+            return m, ""
+    depot = depot_principal(d.resolve())
+    if (d / ".git").exists() or (depot / ".git").exists():  # un dépôt, ou l'un de ses sous-dossiers, même avec
+        # un MEMORY.md (llmAE en a un à sa racine) : pas une mémoire
+        return None, tr(f"mem : {d} est dans un dépôt sans mémoire Claude Code ({memoire_de(depot)} absent) ; "
+                        f"pour son code : mem code --depot {d} ; un dossier de notes suivi par git : MEM_DIR={d} mem …",
+                        f"mem: {d} is in a repository with no Claude Code memory ({memoire_de(depot)} missing); "
+                        f"for its code: mem code --repo {d}; a notes folder tracked by git: MEM_DIR={d} mem …")
+    return d, ""  # dossier de notes quelconque (coffre, essai) : pris tel quel, comme avant
 
 
 def dossier_par_defaut() -> Path | None:
@@ -3052,6 +3083,31 @@ def _selftest() -> int:
                 and "project/lit.md" in out.getvalue() and "project/seule.md" not in out.getvalue())
             (mp / "project" / "seule.md").unlink()
             (mp / "archive" / "cite-seule.md").unlink()
+            # --dossier d'un projet (P323) : sa mémoire Claude Code, même si le dépôt a un MEMORY.md à sa racine ;
+            # depuis un sous-dossier ; un dépôt sans mémoire refusé ; un dossier mémoire ou de notes pris tel quel.
+            racines_p, proj, nu, notes_ = Path(tmp) / "projets", Path(tmp) / "proj", Path(tmp) / "nu", Path(tmp) / "notes"
+            for d_ in (proj / "app", nu / "docs", notes_):
+                d_.mkdir(parents=True)
+            for d_ in (proj, nu):
+                subprocess.run(["git", "-C", str(d_), "init", "-q"], check=True)
+            (proj / "MEMORY.md").write_text("- pas une mémoire\n", encoding="utf-8")
+            mem_proj = racines_p / str(proj.resolve()).replace("/", "-").replace(".", "-") / "memory"
+            mem_proj.mkdir(parents=True)
+            ancien_projets = os.environ.get("MEM_PROJETS")
+            os.environ["MEM_PROJETS"] = str(racines_p)
+            try:
+                rp, rp_app, (rn, err_n), rm_, rnotes = (dossier_demande(proj), dossier_demande(proj / "app"),
+                                                        dossier_demande(nu), dossier_demande(mem_proj),
+                                                        dossier_demande(notes_))
+                rn_docs, _ = dossier_demande(nu / "docs")
+            finally:
+                os.environ.pop("MEM_PROJETS") if ancien_projets is None else os.environ.update(MEM_PROJETS=ancien_projets)
+            cas(tr("--dossier d'un projet : sa mémoire (MEMORY.md du dépôt ignoré, sous-dossier compris) ; dépôt sans "
+                   "mémoire (ou son sous-dossier) refusé ; dossier mémoire ou de notes tel quel",
+                   "--dir of a project: its memory (the repository's MEMORY.md ignored, subfolder too); repository "
+                   "without memory (or its subfolder) refused; memory or notes folder as is"),
+                rp == (mem_proj, "") and rp_app == (mem_proj, "") and rn is None and "mem code" in err_n
+                and rn_docs is None and rm_ == (mem_proj, "") and rnotes == (notes_, ""))
             # mem liens (P320) : cite, citée par, archives à part, index, remplacements, syntaxe entre `…` et web tues.
             (mp / "project" / "code.md").write_text(
                 "---\nname: code\ndescription: syntaxe\n---\n- `[[ancienne]]` [[absente]] [[a…]] [w](https://a.b/c.md)"
@@ -3763,6 +3819,11 @@ def _selftest() -> int:
             subprocess.run([*git, "worktree", "add", "-q", str(Path(tmp) / "branche")], check=True)
             cas(tr("code : un worktree reprend les vecteurs du dépôt principal", "code: a worktree reuses the main repository's vectors"),
                 depot_principal(Path(tmp) / "branche") == depot and depot_principal(depot) == depot)
+            with contextlib.redirect_stdout(io.StringIO()) as out_d, contextlib.redirect_stderr(io.StringIO()):
+                rc4 = main(["--dossier", str(depot), "code", "--vite", "zorglub"])
+            cas(tr("code : --dossier d'un dépôt sans mémoire sert de dépôt (P323)",
+                   "code: --dir of a repository without memory is used as the repository (P323)"),
+                rc4 == 0 and "paquet/outil.py:1" in out_d.getvalue())
         finally:
             MODE_CODE, K_RECLASSE, LONGUEUR_RECLASSE, CODE_REGROUPE = anciens_code
             for cle, val in anciens_env.items():
@@ -4199,6 +4260,9 @@ def conv_etat(base: Path, source: Path) -> int:
 def code(args) -> int:
     """mem code : chercher dans le code du dépôt courant (ou --depot), index à part (~/.local/share/mem/<dépôt>.code.db)."""
     global MODE_CODE, K_RECLASSE, LONGUEUR_RECLASSE, SENS_CODE
+    dossier = getattr(args, "dossier", None)  # « mem --dossier PROJET code » : le dépôt de ce projet (P323)
+    if not args.depot and dossier and (dossier.expanduser() / ".git").exists():
+        args.depot = dossier
     depot = args.depot.expanduser() if args.depot else depot_courant()
     if depot is None or not depot.is_dir():
         print(tr("mem code : pas de dépôt git ici ; donner --depot DOSSIER", "mem code: no git repository here; pass --repo DIR"),
@@ -4295,6 +4359,15 @@ def synthese(dossier, reste: list) -> int:
                  "mem: \"mem synthesize\" needs the separate mem-synthese tool (not on PATH); "
                  "mem alone searches with no remote model: mem search"), file=sys.stderr)
         return 2
+    if dossier:  # mem-synthese lit les notes dans ce dossier : celui d'un projet devient sa mémoire (P323)
+        demande = Path(dossier)
+        dossier, erreur = dossier_demande(demande)
+        if erreur:
+            print(erreur, file=sys.stderr)
+            return 2
+        if dossier.resolve() != demande.expanduser().resolve():
+            print(tr(f"mem : --dossier {demande} → mémoire {dossier}", f"mem: --dir {demande} → memory {dossier}"),
+                  file=sys.stderr)
     return subprocess.call([outil] + (["--dossier", str(dossier)] if dossier else []) + list(reste))
 
 
@@ -4311,7 +4384,8 @@ def main(argv=None) -> int:
         "chercher dans la mémoire des agents, sans réseau ni modèle distant",
         "search your coding agents' memory, with no network and no remote model"))
     ap.add_argument(*deux_noms("--dossier", "--dir"), dest="dossier", metavar=tr("DOSSIER", "DIR"), type=Path,
-                    help=tr("dossier mémoire (sinon détecté, voir mem --help)", "memory folder (otherwise detected)"))
+                    help=tr("dossier mémoire, ou dossier d'un projet (sa mémoire Claude Code) ; sinon détecté",
+                            "memory folder, or a project folder (its Claude Code memory); otherwise detected"))
     sub = ap.add_subparsers(dest="cmd", required=True, metavar=tr("COMMANDE", "COMMAND"))
     commun = argparse.ArgumentParser(add_help=False)  # « mem chercher --dossier D … » marche aussi
     commun.add_argument(*deux_noms("--dossier", "--dir"), dest="dossier", metavar=tr("DOSSIER", "DIR"), type=Path,
@@ -4473,7 +4547,16 @@ def main(argv=None) -> int:
         return selftest()
     if args.cmd == "verifier-perte":
         return verifier_perte(args.avant, args.apres)
-    racine = args.dossier or dossier_par_defaut()
+    if args.dossier:
+        racine, erreur = dossier_demande(args.dossier)
+        if erreur:
+            print(erreur, file=sys.stderr)
+            return 2
+        if racine is not None and racine.resolve() != args.dossier.expanduser().resolve():
+            print(tr(f"mem : --dossier {args.dossier} → mémoire {racine}", f"mem: --dir {args.dossier} → memory {racine}"),
+                  file=sys.stderr)  # les chemins des résultats sont relatifs : dire dans quelle mémoire on cherche
+    else:
+        racine = dossier_par_defaut()
     if racine is None or not racine.expanduser().is_dir():
         print(tr(f"mem : aucun dossier mémoire trouvé depuis {Path.cwd()} ; donner --dossier ou MEM_DIR",
                  f"mem: no memory folder found from {Path.cwd()}; pass --dir or MEM_DIR"), file=sys.stderr)
