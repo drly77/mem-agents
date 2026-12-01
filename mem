@@ -2547,6 +2547,405 @@ def montrer_liens(racine: Path, cible: str, niveaux: int = 1, archives: bool = F
     return 0
 
 
+GRAPHE_HTML = r"""<!doctype html>
+<html lang="__LANG__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>mem · __TITRE__</title>
+<style>
+:root {
+  --fond: #f7f6f2; --surface: #ffffff; --texte: #1d1d1b; --doux: #6b6a64; --trait: #c9c7bf; --ligne: #b4b2aa;
+  --accent: #1f5fbf; --ombre: 0 1px 3px rgba(0,0,0,.08);
+  --c0: #2f6fca; --c1: #2e8b57; --c2: #c9762a; --c3: #8a55c4; --c4: #c2477a; --c5: #2a9aa5; --c6: #8c8c3a; --c7: #7d7d78;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fond: #161615; --surface: #20201e; --texte: #ecebe6; --doux: #a3a29b; --trait: #3a3936; --ligne: #55544f;
+    --accent: #79a8f0; --ombre: 0 1px 3px rgba(0,0,0,.4);
+    --c0: #6fa0ea; --c1: #5cbf86; --c2: #e39a55; --c3: #b18ae6; --c4: #e57aa6; --c5: #5cc3cc; --c6: #bdbd62; --c7: #9e9d97;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--fond); color: var(--texte);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { display: flex; flex-direction: column; }
+header { padding: 12px 16px 8px; border-bottom: 1px solid var(--trait); }
+h1 { margin: 0; font-size: 17px; font-weight: 600; }
+h1 .q { color: var(--accent); }
+.meta { color: var(--doux); font-size: 12.5px; margin-top: 2px; }
+.legende { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 12.5px; color: var(--doux); }
+.legende span { display: inline-flex; align-items: center; gap: 6px; }
+.pastille { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.anneau { width: 12px; height: 12px; border-radius: 50%; border: 2.5px solid var(--texte); display: inline-block; }
+.tiret { width: 18px; border-top: 2px dashed var(--ligne); display: inline-block; }
+main { flex: 1; display: flex; min-height: 0; }
+#vue { flex: 1; position: relative; min-width: 0; }
+svg { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+svg.glisse { cursor: grabbing; }
+.lien { stroke: var(--ligne); stroke-width: 1.3; fill: none; }
+.lien.remplace { stroke-dasharray: 5 4; }
+.noeud { cursor: pointer; }
+.noeud circle { stroke: var(--surface); stroke-width: 1.5; }
+.noeud.trouvee circle { stroke: var(--texte); stroke-width: 2.5; }
+.noeud text { fill: var(--texte); font-size: 11.5px; paint-order: stroke; stroke: var(--fond); stroke-width: 3px;
+  stroke-linejoin: round; pointer-events: none; }
+.noeud.trouvee text { font-weight: 600; font-size: 12.5px; }
+.estompe { opacity: .15; }
+.noeud text.cache { display: none; }
+.noeud:hover text.cache, .noeud:focus text.cache { display: inline; }
+.noeud.choisie circle { stroke: var(--accent); stroke-width: 3.5; }
+.lien.vif { stroke: var(--accent); stroke-width: 2; }
+#aide { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: var(--doux); pointer-events: none; }
+aside { width: 340px; max-width: 42vw; border-left: 1px solid var(--trait); background: var(--surface);
+  padding: 14px 16px; overflow-y: auto; }
+aside h2 { margin: 0 0 2px; font-size: 16px; word-break: break-word; }
+aside .chemin { color: var(--doux); font-size: 12px; word-break: break-all; }
+aside .desc { margin: 10px 0; }
+aside .etat { font-size: 12.5px; color: var(--doux); }
+aside h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--doux); margin: 14px 0 4px; }
+aside ul { list-style: none; margin: 0; padding: 0; }
+aside li button { all: unset; cursor: pointer; display: flex; align-items: center; gap: 7px; padding: 3px 0;
+  color: var(--texte); }
+aside li button:hover, aside li button:focus-visible { color: var(--accent); text-decoration: underline; }
+aside a { color: var(--accent); }
+aside .vide { color: var(--doux); }
+.ouvrir { display: inline-block; margin-top: 12px; font-size: 13px; }
+@media (max-width: 720px) {
+  main { flex-direction: column; }
+  aside { width: auto; max-width: none; border-left: 0; border-top: 1px solid var(--trait); max-height: 40vh; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>mem · <span class="q" id="titre"></span></h1>
+  <div class="meta" id="meta"></div>
+  <div class="legende" id="legende"></div>
+</header>
+<main>
+  <div id="vue"><svg id="svg"><defs>
+    <marker id="fleche" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,1 L10,5 L0,9 z" fill="var(--ligne)"></path></marker>
+    <marker id="fleche-vive" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,1 L10,5 L0,9 z" fill="var(--accent)"></path></marker>
+  </defs><g id="monde"><g id="liens"></g><g id="noeuds"></g></g></svg>
+  <div id="aide"></div></div>
+  <aside id="panneau" aria-live="polite"></aside>
+</main>
+<script type="application/json" id="donnees">__DONNEES__</script>
+<script>
+(function () {
+  "use strict";
+  const D = JSON.parse(document.getElementById("donnees").textContent);
+  const T = D.textes, NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs, texte) => { const e = document.createElement(tag);
+    for (const k in attrs || {}) e.setAttribute(k, attrs[k]); if (texte != null) e.textContent = texte; return e; };
+  const sv = (tag, attrs) => { const e = document.createElementNS(NS, tag);
+    for (const k in attrs || {}) e.setAttribute(k, attrs[k]); return e; };
+
+  document.getElementById("titre").textContent = "« " + D.titre + " »";
+  const nbT = D.noeuds.filter(n => n.rang).length;
+  document.getElementById("meta").textContent = D.racine + " · " + nbT + " / " + D.noeuds.length + " " + T.notes + " · "
+    + D.liens.length + " " + T.liens + (D.coupees ? " · " + D.coupees + " " + T.coupees : "");
+  document.getElementById("aide").textContent = T.aide;
+
+  const dossiers = [...new Set(D.noeuds.map(n => n.dossier))].sort();
+  const couleur = d => "var(--c" + Math.min(dossiers.indexOf(d), 7) + ")";
+  const leg = document.getElementById("legende");
+  for (const d of dossiers) { const s = el("span"); const p = el("i", {class: "pastille"}); p.style.background = couleur(d);
+    s.append(p, document.createTextNode(d || T.racine)); leg.append(s); }
+  { const s = el("span"); s.append(el("i", {class: "anneau"}), document.createTextNode(T.legendeTrouvee)); leg.append(s); }
+  { const s = el("span"); s.append(el("i", {class: "tiret"}), document.createTextNode(T.legendeRemplace)); leg.append(s); }
+
+  const panneau = document.getElementById("panneau");
+  if (!D.noeuds.length) { panneau.append(el("p", {class: "vide"}, T.vide)); return; }
+
+  const parId = new Map(D.noeuds.map(n => [n.id, n]));
+  const voisins = new Map(D.noeuds.map(n => [n.id, new Set()]));
+  for (const l of D.liens) { voisins.get(l.de).add(l.vers); voisins.get(l.vers).add(l.de); }
+
+  // Position de départ : les notes trouvées en cercle, leurs voisines autour de la première trouvée qui les touche.
+  const trouvees = D.noeuds.filter(n => n.rang).sort((a, b) => a.rang - b.rang);
+  const R0 = 60 + 30 * trouvees.length;
+  trouvees.forEach((n, i) => { const a = 2 * Math.PI * i / trouvees.length; n.x = R0 * Math.cos(a); n.y = R0 * Math.sin(a); });
+  for (const n of D.noeuds) if (!n.rang) {
+    const ancre = [...voisins.get(n.id)].map(v => parId.get(v)).find(v => v.x != null);
+    const a = Math.random() * 2 * Math.PI, r = 50 + Math.random() * 40;
+    n.x = (ancre ? ancre.x : 0) + r * Math.cos(a); n.y = (ancre ? ancre.y : 0) + r * Math.sin(a);
+  }
+  for (const n of D.noeuds) { n.vx = 0; n.vy = 0; n.r = n.rang ? 11 : 7; }
+
+  const gL = document.getElementById("liens"), gN = document.getElementById("noeuds");
+  const traits = D.liens.map(l => { const t = sv("path", {class: "lien" + (l.genre === "remplace" ? " remplace" : ""),
+    "marker-end": "url(#fleche)"}); gL.append(t); return {l, t}; });
+  const formes = D.noeuds.map(n => {
+    const g = sv("g", {class: "noeud" + (n.rang ? " trouvee" : ""), tabindex: "0", role: "button"});
+    const c = sv("circle", {r: n.r}); c.style.fill = couleur(n.dossier);
+    const t = sv("text", {x: n.r + 4, y: 4}); n.court = n.nom.replace(/^(feedback|project|reference|user)[-_]/, "");
+    t.textContent = n.court; n.t = t;
+    const titre = sv("title"); titre.textContent = n.id + (n.description ? "\n" + n.description : "");
+    g.append(c, t, titre); gN.append(g); n.g = g; return n;
+  });
+
+  function pas(alpha) {
+    const N = D.noeuds;
+    for (let i = 0; i < N.length; i++) for (let j = i + 1; j < N.length; j++) {
+      const a = N[i], b = N[j]; let dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
+      if (d2 < 1) { dx = Math.random() - .5; dy = Math.random() - .5; d2 = 1; }
+      const f = 5200 * alpha / d2, d = Math.sqrt(d2);
+      a.vx -= f * dx / d; a.vy -= f * dy / d; b.vx += f * dx / d; b.vy += f * dy / d;
+    }
+    for (const {l} of traits) {
+      const a = parId.get(l.de), b = parId.get(l.vers), dx = b.x - a.x, dy = b.y - a.y;
+      const d = Math.sqrt(dx * dx + dy * dy) || 1, f = (d - 125) * 0.04 * alpha;
+      a.vx += f * dx / d; a.vy += f * dy / d; b.vx -= f * dx / d; b.vy -= f * dy / d;
+    }
+    for (const n of N) {
+      n.vx -= n.x * 0.012 * alpha; n.vy -= n.y * 0.012 * alpha;
+      if (n === tenu) { n.vx = n.vy = 0; continue; }
+      n.vx *= 0.6; n.vy *= 0.6; n.x += n.vx; n.y += n.vy;
+    }
+  }
+  const paires = new Set(D.liens.map(l => l.de + "\n" + l.vers));
+  function dessiner() {  // deux notes qui se citent l'une l'autre : deux arcs de part et d'autre, pas un trait double
+    for (const {l, t} of traits) {
+      const a = parId.get(l.de), b = parId.get(l.vers), dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+      const arc = paires.has(l.vers + "\n" + l.de) ? 16 : 0, cx = (a.x + b.x) / 2 - dy / d * arc, cy = (a.y + b.y) / 2 + dx / d * arc;
+      const ex = b.x - cx, ey = b.y - cy, e = Math.sqrt(ex * ex + ey * ey) || 1;
+      const x2 = b.x - ex / e * (b.r + 3), y2 = b.y - ey / e * (b.r + 3);
+      t.setAttribute("d", "M" + a.x.toFixed(1) + "," + a.y.toFixed(1) + " Q" + cx.toFixed(1) + "," + cy.toFixed(1)
+        + " " + x2.toFixed(1) + "," + y2.toFixed(1));
+    }
+    for (const n of formes) n.g.setAttribute("transform", "translate(" + n.x.toFixed(1) + "," + n.y.toFixed(1) + ")");
+  }
+
+  // Vue : zoom à la molette, déplacement en glissant le fond.
+  const svg = document.getElementById("svg"), monde = document.getElementById("monde");
+  let vue = {x: 0, y: 0, k: 1};
+  let forcees = new Set(), choisie = null;
+  function etiquettes() {  // taille fixe à l'écran ; un nom qui en chevaucherait un autre est caché (visible au survol)
+    const places = [], ordre = [...formes].sort((a, b) => (b.id === choisie) - (a.id === choisie)
+      || forcees.has(b.id) - forcees.has(a.id) || (a.rang || 999) - (b.rang || 999)
+      || voisins.get(b.id).size - voisins.get(a.id).size);
+    for (const n of ordre) {
+      const fs = n.rang ? 12.5 : 11.5; n.t.style.fontSize = (fs / vue.k) + "px";
+      n.t.setAttribute("x", n.r + 4 / vue.k); n.t.setAttribute("y", 4 / vue.k);
+      const x = n.x * vue.k + n.r * vue.k + 4, y = n.y * vue.k - 8, w = n.court.length * fs * .58, h = 15;
+      const libre = !places.some(p => x < p.x + p.w && p.x < x + w && y < p.y + p.h && p.y < y + h);
+      const voir = libre || n.id === choisie; n.t.classList.toggle("cache", !voir);
+      if (voir) places.push({x, y, w, h});
+    }
+  }
+  let attente = null;
+  const appliquer = () => { monde.setAttribute("transform", "translate(" + vue.x + "," + vue.y + ") scale(" + vue.k + ")");
+    clearTimeout(attente); attente = setTimeout(etiquettes, 60); };
+  function cadrer() {
+    const xs = D.noeuds.map(n => n.x), ys = D.noeuds.map(n => n.y), w = svg.clientWidth, h = svg.clientHeight;
+    const x0 = Math.min(...xs) - 30, x1 = Math.max(...xs) + 140, y0 = Math.min(...ys) - 30, y1 = Math.max(...ys) + 30;
+    vue.k = Math.min(1.6, Math.min(w / (x1 - x0), h / (y1 - y0)));
+    vue.x = (w - (x1 - x0) * vue.k) / 2 - x0 * vue.k; vue.y = (h - (y1 - y0) * vue.k) / 2 - y0 * vue.k; appliquer();
+  }
+  const versMonde = (cx, cy) => { const b = svg.getBoundingClientRect();
+    return {x: (cx - b.left - vue.x) / vue.k, y: (cy - b.top - vue.y) / vue.k}; };
+  svg.addEventListener("wheel", e => { e.preventDefault(); const b = svg.getBoundingClientRect();
+    const px = e.clientX - b.left, py = e.clientY - b.top, k = Math.max(.2, Math.min(4, vue.k * Math.exp(-e.deltaY * .0015)));
+    vue.x = px - (px - vue.x) * k / vue.k; vue.y = py - (py - vue.y) * k / vue.k; vue.k = k; appliquer(); }, {passive: false});
+
+  let tenu = null, glisse = null, bouge = false, alpha = 1, anim = null;
+  function relancer(a) { alpha = Math.max(alpha, a); if (!anim) anim = requestAnimationFrame(boucle); }
+  function boucle() { pas(alpha); dessiner(); alpha *= 0.985; anim = alpha > 0.02 ? requestAnimationFrame(boucle) : (etiquettes(), null); }
+  svg.addEventListener("pointerdown", e => {
+    const g = e.target.closest(".noeud"); bouge = false; svg.setPointerCapture(e.pointerId);
+    if (g) { tenu = formes.find(n => n.g === g); } else { glisse = {x: e.clientX - vue.x, y: e.clientY - vue.y}; svg.classList.add("glisse"); }
+  });
+  svg.addEventListener("pointermove", e => {
+    if (tenu) { const p = versMonde(e.clientX, e.clientY); tenu.x = p.x; tenu.y = p.y; bouge = true; relancer(.3); }
+    else if (glisse) { vue.x = e.clientX - glisse.x; vue.y = e.clientY - glisse.y; bouge = true; appliquer(); }
+  });
+  svg.addEventListener("pointerup", e => {
+    if (tenu && !bouge) choisir(tenu.id); else if (glisse && !bouge) choisir(null);
+    tenu = null; glisse = null; svg.classList.remove("glisse");
+  });
+  for (const n of formes) n.g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choisir(n.id); } });
+
+  function ligne(id) {
+    const n = parId.get(id), li = el("li"), b = el("button", {type: "button"}), p = el("i", {class: "pastille"});
+    p.style.background = couleur(n.dossier); b.append(p, document.createTextNode(n.nom));
+    b.title = n.id; b.addEventListener("click", () => choisir(id)); li.append(b); return li;
+  }
+  function liste(titre, ids) {
+    if (!ids.length) return; panneau.append(el("h3", {}, titre + " (" + ids.length + ")"));
+    const ul = el("ul"); for (const id of ids) ul.append(ligne(id)); panneau.append(ul);
+  }
+  function choisir(id) {
+    panneau.replaceChildren();
+    for (const n of formes) n.g.classList.remove("choisie", "estompe");
+    for (const {t} of traits) { t.classList.remove("vif", "estompe"); t.setAttribute("marker-end", "url(#fleche)"); }
+    choisie = id; forcees = new Set(id ? [id, ...voisins.get(id)] : []); etiquettes();
+    if (!id) { accueil(); return; }
+    const n = parId.get(id), v = voisins.get(id);
+    for (const m of formes) if (m.id !== id && !v.has(m.id)) m.g.classList.add("estompe");
+    n.g.classList.add("choisie");
+    for (const {l, t} of traits) if (l.de === id || l.vers === id) { t.classList.add("vif"); t.setAttribute("marker-end", "url(#fleche-vive)"); }
+      else t.classList.add("estompe");
+    panneau.append(el("h2", {}, n.nom), el("div", {class: "chemin"}, n.id));
+    if (n.description) panneau.append(el("p", {class: "desc"}, n.description));
+    panneau.append(el("div", {class: "etat"}, (n.rang ? T.trouvee + " " + n.rang : (n.niveau > 1 ? T.niveau2 : T.voisine))
+      + (n.date ? " · " + T.modifiee + " " + n.date : "")));
+    const de = g => D.liens.filter(l => l.de === id && l.genre === g).map(l => l.vers);
+    const vers = g => D.liens.filter(l => l.vers === id && l.genre === g).map(l => l.de);
+    liste(T.cite, de("lien")); liste(T.citee, vers("lien"));
+    liste(T.remplace, de("remplace")); liste(T.remplaceePar, vers("remplace"));
+    if (!v.size) panneau.append(el("p", {class: "vide"}, T.rien));
+    const a = el("a", {href: n.url, class: "ouvrir"}, T.ouvrir + " ↗"); panneau.append(a);
+  }
+  function accueil() {
+    panneau.append(el("h3", {}, T.legendeTrouvee + " (" + trouvees.length + ")"));
+    const ul = el("ul"); for (const n of trouvees) ul.append(ligne(n.id)); panneau.append(ul);
+  }
+
+  for (let i = 0; i < 300; i++) pas(Math.max(.05, 1 - i / 300));
+  dessiner(); cadrer(); etiquettes(); accueil(); alpha = 0.05;
+  window.addEventListener("resize", cadrer);
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && choisie) choisir(null); });
+})();
+</script>
+</body>
+</html>
+"""
+
+
+GRAPHE_MAX_NOEUDS = 80  # au-delà, la page devient illisible : les voisines les moins liées sont laissées de côté
+
+
+def donnees_graphe(racine: Path, trouvees: list[str], niveaux: int = 1, archives: bool = False,
+                   max_noeuds: int = GRAPHE_MAX_NOEUDS) -> dict:
+    """Le morceau du graphe des liens autour des notes trouvées : elles, puis leurs voisines (notes qu'elles citent,
+    qui les citent, remplacements), au 2e niveau sur demande. Sans l'index MEMORY.md, sans archive/ (sauf archives),
+    sans les liens vers une note absente. Au plus max_noeuds notes : les trouvées d'abord, puis les voisines les plus
+    liées. {"noeuds": [...], "liens": [...], "coupees": n}."""
+    sortants, descriptions, _, _ = graphe_liens(racine)
+    entrants = _entrants(sortants)
+
+    def gardee(rel: str) -> bool:
+        return (not rel.startswith("?") and not _est_index(rel) and rel in sortants
+                and (archives or not rel.startswith("archive/")))
+
+    def voisines(rel: str) -> list[str]:
+        v = [c for _, _, c in sortants.get(rel, [])] + [s for s, _, _ in entrants.get(rel, [])]
+        return [x for x in dict.fromkeys(v) if gardee(x) and x != rel]
+
+    rang = {rel: i for i, rel in enumerate(dict.fromkeys(t for t in trouvees if t in sortants), 1)}
+    niveau = dict.fromkeys(rang, 0)
+    front = list(rang)
+    for n in range(1, niveaux + 1):
+        suivant = []
+        for rel in front:
+            for v in voisines(rel):
+                if v not in niveau:
+                    niveau[v] = n
+                    suivant.append(v)
+        front = suivant
+    coupees = 0
+    if len(niveau) > max_noeuds:
+        degre = collections.Counter()
+        for rel in niveau:
+            for v in voisines(rel):
+                if v in niveau:
+                    degre[rel] += 1
+        ordre = sorted(niveau, key=lambda r: (niveau[r], rang.get(r, 0) or 10 ** 6, -degre[r], r))
+        coupees = len(niveau) - max_noeuds
+        niveau = {r: niveau[r] for r in ordre[:max_noeuds]}
+    liens, vus = [], set()
+    for rel in niveau:
+        for _, genre, cible in sortants.get(rel, []):
+            if cible in niveau and cible != rel and (rel, cible, genre) not in vus:
+                vus.add((rel, cible, genre))
+                liens.append({"de": rel, "vers": cible, "genre": genre})
+    noeuds = []
+    for rel in niveau:
+        p = racine / rel
+        try:
+            date = dt.date.fromtimestamp(p.stat().st_mtime).isoformat()
+        except OSError:
+            date = ""
+        noeuds.append({"id": rel, "nom": Path(rel).stem, "dossier": str(Path(rel).parent) if "/" in rel else "",
+                       "description": descriptions.get(rel, ""), "rang": rang.get(rel, 0), "niveau": niveau[rel],
+                       "date": date, "url": p.resolve().as_uri()})
+    return {"noeuds": noeuds, "liens": liens, "coupees": coupees}
+
+
+def page_graphe(donnees: dict, titre: str, racine: Path) -> str:
+    """Page HTML autonome (aucune ressource extérieure, aucun réseau) : le graphe dessiné en SVG par un petit calcul
+    de forces. Les textes des notes passent par textContent, jamais par innerHTML."""
+    textes = {
+        "lang": langue(),
+        "trouvee": tr("trouvée par la recherche, rang", "found by the search, rank"),
+        "voisine": tr("liée à une note trouvée", "linked to a found note"),
+        "niveau2": tr("au 2e niveau", "second level"),
+        "cite": tr("Cite", "Cites"), "citee": tr("Citée par", "Cited by"),
+        "remplace": tr("Remplace", "Replaces"), "remplaceePar": tr("Remplacée par", "Replaced by"),
+        "ouvrir": tr("Ouvrir la note", "Open the note"), "modifiee": tr("modifiée le", "modified"),
+        "rien": tr("aucun lien", "no links"), "racine": tr("(racine)", "(root)"),
+        "aide": tr("Cliquer sur une note pour voir ses liens · glisser pour la déplacer · molette pour zoomer · Échap "
+                   "pour revenir", "Click a note to see its links · drag to move it · wheel to zoom · Esc to go back"),
+        "legendeTrouvee": tr("note trouvée", "found note"), "legendeVoisine": tr("note liée", "linked note"),
+        "legendeRemplace": tr("remplacement", "replacement"),
+        "coupees": tr("notes liées non montrées (trop nombreuses)", "linked notes not shown (too many)"),
+        "vide": tr("Aucune note trouvée.", "No note found."), "notes": "notes", "liens": tr("liens", "links"),
+    }
+    charge = json.dumps({"titre": titre, "racine": str(racine), "textes": textes} | donnees, ensure_ascii=False)
+    charge = charge.replace("<", "\\u003c")  # aucun « < » dans le JSON : il ne peut ni fermer ni ouvrir de balise
+    valeurs = {"TITRE": html_echappe(titre), "LANG": textes["lang"], "DONNEES": charge}
+    return re.sub(r"__(TITRE|LANG|DONNEES)__", lambda m_: valeurs[m_.group(1)], GRAPHE_HTML)  # une passe
+
+
+def html_echappe(s: str) -> str:
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def montrer_graphe(racine: Path, base: Path, mots: str, n: int, niveaux: int, archives: bool, sortie: Path | None,
+                   ouvrir: bool, reclasse: bool = True) -> int:
+    """mem graphe : cherche, puis écrit la page du graphe des notes trouvées et de leurs liens."""
+    resultats = chercher(racine, base, mots, n, archives=archives, reclasse=reclasse)
+    donnees = donnees_graphe(racine, [r[0] for r in resultats], niveaux, archives)
+    trouvees = [n_ for n_ in donnees["noeuds"] if n_["rang"]]  # les notes .md seulement (pas un PDF du coffre)
+    if sortie is None:
+        cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "mem"
+        cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+        sortie = cache / "graphe.html"
+    sortie = sortie.expanduser()
+    tmp = None
+    try:  # mkstemp : O_EXCL et 0600 (la page montre chemins et descriptions) ; deux mem graphe ne se gênent pas
+        fd, nom_tmp = tempfile.mkstemp(dir=sortie.parent, prefix=".graphe-", suffix=".html")
+        tmp = Path(nom_tmp)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(page_graphe(donnees, mots, racine))
+        os.replace(tmp, sortie)
+    except OSError as e:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+        print(tr(f"mem : page non écrite dans {sortie} ({type(e).__name__})",
+                 f"mem: page not written to {sortie} ({type(e).__name__})"), file=sys.stderr)
+        return 2
+    nb = len(donnees["noeuds"])
+    print(tr(f"{len(trouvees)} notes trouvées, {nb - len(trouvees)} liées, {len(donnees['liens'])} liens : {sortie}",
+             f"{len(trouvees)} notes found, {nb - len(trouvees)} linked, {len(donnees['liens'])} links: {sortie}"))
+    if donnees["coupees"]:
+        print(tr(f"({donnees['coupees']} notes liées laissées de côté : au plus {GRAPHE_MAX_NOEUDS})",
+                 f"({donnees['coupees']} linked notes left out: {GRAPHE_MAX_NOEUDS} at most)"))
+    if ouvrir:
+        try:
+            subprocess.Popen(["xdg-open", str(sortie)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+        except OSError as e:
+            print(tr(f"mem : impossible d'ouvrir la page ({type(e).__name__}) ; l'ouvrir à la main",
+                     f"mem: cannot open the page ({type(e).__name__}); open it by hand"), file=sys.stderr)
+    return 0 if trouvees else 1
+
+
 def notes_orphelines(racine: Path, dans: str | None = None) -> list[tuple[str, str]]:
     """Notes que rien ne cite (P322, 01/12/2026) : ni une autre note ([[nom]], [titre](x.md), remplace:), ni un
     index MEMORY.md ; on ne les retrouve que par mem chercher. Une citation venue de archive/ ne compte pas.
@@ -3174,6 +3573,51 @@ def _selftest() -> int:
                 globals()["resoudre_remplace"] = vrai_remplace
             cas(tr("liens : remplace: depuis une note hors de notes() ou vers une note disparue, sans erreur",
                    "links: remplace: from a note outside notes() or to a vanished note, no error"), n1_ok)
+            # mem graphe (P324) : le morceau du graphe autour des notes trouvées, sans archive, index ni note absente ;
+            # au plus max_noeuds notes, les trouvées d'abord ; page sans balise injectable ; fichier privé (0600).
+            g1 = donnees_graphe(mp, ["project/lit.md"])
+            ids = {n_["id"]: n_ for n_ in g1["noeuds"]}
+            cas(tr("graphe : notes trouvées et liées, sans archive, index ni note absente ; remplacements gardés",
+                   "graph: found and linked notes, no archive, index or missing note; replacements kept"),
+                ids["project/lit.md"]["rang"] == 1 and {"project/ancienne.md", "project/neuve.md",
+                                                         "project/code.md"} <= set(ids)
+                and not any(i.startswith(("archive/", "?")) or i.endswith("MEMORY.md") for i in ids)
+                and {"de": "project/neuve.md", "vers": "project/ancienne.md", "genre": "remplace"} in g1["liens"]
+                and all(l_["de"] in ids and l_["vers"] in ids for l_ in g1["liens"]) and g1["coupees"] == 0)
+            g2 = donnees_graphe(mp, ["project/lit.md"], max_noeuds=2)
+            cas(tr("graphe : au plus max_noeuds notes, la trouvée gardée, le reste compté",
+                   "graph: at most max_noeuds notes, the found one kept, the rest counted"),
+                len(g2["noeuds"]) == 2 and g2["noeuds"][0]["id"] == "project/lit.md"
+                and g2["coupees"] == len(g1["noeuds"]) - 2)
+            piege = "</script><script>alert(1)</script><!--"
+            page = page_graphe({"noeuds": [{"id": "x.md", "nom": piege, "dossier": "", "description": piege, "rang": 1,
+                                            "niveau": 0, "date": "", "url": "file:///x.md"}], "liens": [], "coupees": 0},
+                               "<img src=x onerror=alert(1)> __DONNEES__ __LANG__", mp)
+            vrai_chercher = chercher
+            globals()["chercher"] = lambda *a, **k: [("project/lit.md", 4, "", "project", "", "", 0)]
+            sortie_g = Path(tmp) / "g" / "graphe.html"
+            sortie_g.parent.mkdir()
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc_g = montrer_graphe(mp, Path(tmp) / "inutile.db", "lit", 8, 1, False, sortie_g, False)
+            finally:
+                globals()["chercher"] = vrai_chercher
+            cas(tr("graphe : page sans balise injectable (titre et notes), fichier écrit en 0600",
+                   "graph: page without injectable tags (title and notes), file written 0600"),
+                page.count("<script") == 2 and page.count("</script>") == 2 and "<img" not in page
+                and "<title>mem · &lt;img src=x onerror=alert(1)&gt; __DONNEES__ __LANG__</title>" in page
+                and page.count("<!--") == 0 and rc_g == 0 and sortie_g.stat().st_mode & 0o777 == 0o600
+                and "project/lit.md" in sortie_g.read_text(encoding="utf-8")
+                and not list(sortie_g.parent.glob(".graphe-*")))
+            globals()["chercher"] = lambda *a, **k: []
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc_vide = montrer_graphe(mp, Path(tmp) / "inutile.db", "rien", 8, 1, False, sortie_g, False)
+            finally:
+                globals()["chercher"] = vrai_chercher
+            cas(tr("graphe : rien trouvé = code 1 et page vide écrite (jamais l'ancienne laissée en place)",
+                   "graph: nothing found = code 1 and an empty page written (never the old one left in place)"),
+                rc_vide == 1 and "project/lit.md" not in sortie_g.read_text(encoding="utf-8"))
             for f in ("project/code.md", "team/cite.md", "team/double.md"):
                 (mp / f).unlink()
             (mp / "team").rmdir()
@@ -4329,7 +4773,8 @@ def retrouver(args) -> int:
 
 COMMANDES_EN = {"search": "chercher", "show": "voir", "add": "ajouter", "neighbors": "voisins",
                 "index": "indexer", "status": "etat", "stale": "perimes", "duplicates": "doublons",
-                "handover": "point", "check-loss": "verifier-perte", "recall": "retrouver", "links": "liens"}
+                "handover": "point", "check-loss": "verifier-perte", "recall": "retrouver", "links": "liens",
+                "graph": "graphe"}
 # « synthesize » n'y est pas : « mem synthese|synthesize » passe la main avant argparse (voir main)
 
 
@@ -4421,6 +4866,24 @@ def main(argv=None) -> int:
                     help=tr("2 : aussi les notes liées aux notes liées", "2: also the notes linked to the linked notes"))
     li.add_argument("--archives", action="store_true", help=tr("compter aussi les notes de archive/",
                                                                "count the notes in archive/ too"))
+    gr = commande(sub, "graphe", "graph", parents=[commun],
+                  help=tr("page HTML du graphe des notes trouvées et de leurs liens (page locale, avec chemins "
+                          "et descriptions : ne pas la publier telle quelle)",
+                          "HTML page of the graph of the notes found and their links (a local page, with paths "
+                          "and descriptions: do not publish it as is)"))
+    gr.add_argument("mots", nargs="+", metavar=tr("mots", "words"))
+    gr.add_argument("-n", type=int, default=8, help=tr("notes trouvées à montrer (8)", "found notes to show (8)"))
+    gr.add_argument(*deux_noms("--niveaux", "--depth"), dest="niveaux", type=int, choices=[1, 2], default=1,
+                    help=tr("2 : aussi les notes liées aux notes liées", "2: also the notes linked to the linked notes"))
+    gr.add_argument("--archives", action="store_true", help=tr("montrer aussi les notes de archive/",
+                                                               "show the notes in archive/ too"))
+    gr.add_argument(*deux_noms("--sortie", "--output"), dest="sortie", type=Path, default=None,
+                    help=tr("fichier HTML à écrire (sinon ~/.cache/mem/graphe.html)",
+                            "HTML file to write (default ~/.cache/mem/graphe.html)"))
+    gr.add_argument(*deux_noms("--ouvrir", "--open"), dest="ouvrir", action="store_true",
+                    help=tr("ouvrir la page dans le navigateur", "open the page in the browser"))
+    gr.add_argument("--vite", action="store_true", help=tr("sans reclassement par le modèle local",
+                                                           "no reranking by the local model"))
     a = commande(sub, "ajouter", "add", parents=[commun],
                        help=tr("ajouter une note (texte sur l'entrée standard)", "add a note (text on standard input)"))
     a.add_argument("--type", required=True, choices=["user", "feedback", "project", "reference"])
@@ -4600,6 +5063,9 @@ def main(argv=None) -> int:
         return voir(racine, base, args.cible)
     elif args.cmd == "liens":
         return montrer_liens(racine, args.note, args.niveaux, args.archives)
+    elif args.cmd == "graphe":
+        return montrer_graphe(racine, base, " ".join(args.mots), args.n, args.niveaux, args.archives, args.sortie,
+                              args.ouvrir, reclasse=not args.vite)
     elif args.cmd == "ajouter":
         print(ajouter(racine, args.type, args.titre, sys.stdin.read(), base, args.quand_meme))
     elif args.cmd == "voisins":

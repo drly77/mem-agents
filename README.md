@@ -65,6 +65,9 @@ mem show project/deploiement.md:12           # show a passage in context, ending
 mem links project/deploiement.md             # notes it cites ([[name]], [title](x.md)), notes citing it, its index line,
                                              # replacements; --depth 2 for the notes linked to those (search ranking unchanged)
                                              # hook: after an edit to a note, the agent sees the notes citing it (once per session)
+mem graph "deployment"                       # HTML page: the notes found and those they cite or that cite them,
+                                             # to click, drag, zoom (--depth 2, --open, --output F); a local page, no
+                                             # network, with paths and descriptions: do not publish it as is
 mem add --type feedback "title" < text       # add a note
 mem status                                   # notes, passages, lines withheld as secrets
 mem duplicates                               # notes that repeat or contradict each other (by meaning), with the date of each passage

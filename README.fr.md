@@ -71,6 +71,9 @@ mem liens project/deploiement.md             # notes qu'elle cite ([[nom]], [tit
                                              # de l'index, remplacements ; --niveaux 2 : les notes liées à celles-là
                                              # (le classement de mem chercher ne change pas)
                                              # hook : après une retouche de note, l'agent voit les notes qui la citent (une fois par session)
+mem graphe "déploiement"                     # page HTML : les notes trouvées et celles qu'elles citent ou qui les citent,
+                                             # à cliquer, glisser, zoomer (--niveaux 2, --ouvrir, --sortie F) ; page locale
+                                             # sans réseau, avec chemins et descriptions : ne pas la publier telle quelle
 mem ajouter --type feedback "titre" < texte
 mem etat                                     # notes, passages, lignes écartées comme secrets
 mem doublons                                 # notes qui se répètent ou se contredisent (par le sens), avec la date de chaque passage
