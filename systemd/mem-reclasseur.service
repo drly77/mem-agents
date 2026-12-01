@@ -1,8 +1,8 @@
-# Reclasseur de mem : llama-server (llama.cpp) garde Qwen3-Reranker-4B chargé et note les 10 passages ensemble,
+# Reclasseur de mem : llama-server (llama.cpp) garde Qwen3-Reranker-4B chargé et note les passages 10 à la fois (-np 10),
 # sur un socket Unix ($XDG_RUNTIME_DIR/mem-reclasseur.sock, réservé à l'utilisateur), sans accès réseau (unshare -rn)
 # quand le système le permet. Arrêté, mem classe par mots et sens, ou passe par reclasser.mjs s'il est installé.
 # Modèle écrit par reclasseur/installer.sh --service (@UNSHARE@, @LLAMA@, @MODELE@ remplacés).
-# mem's reranker: llama-server keeps the model loaded and scores the 10 passages in one batch, on a user-only Unix socket.
+# mem's reranker: llama-server keeps the model loaded and scores passages 10 at a time (-np 10), on a user-only Unix socket.
 [Unit]
 Description=Reclasseur de mem (llama-server, Qwen3-Reranker-4B, socket Unix)
 

@@ -235,7 +235,7 @@ EXPRESSIONS = {"mise en ligne": "déploiement", "mettre en ligne": "déployer", 
 SENS_URL = os.environ.get("MEM_SENS_URL", "http://127.0.0.1:11434/api/embed")
 SENS_MODELE = "bge-m3"
 SENS_LOT, SENS_DELAI = 32, 60  # passages par requête ; secondes
-K_RRF, POIDS_SENS = 60, 0.5  # fusion des deux classements : Σ poids / (K_RRF + rang)
+K_RRF, POIDS_SENS = 60, 1.0  # fusion des deux classements : Σ poids / (K_RRF + rang) ; sens 1,0 depuis P332 (banc 200 : MRR 0,728 → 0,782 ; banc 50, qui a aussi servi à comparer les poids : 0,777 → 0,794 ; à 1,5, un jeton exact dans une phrase sortait du top 10)
 POIDS_TITRE = 2.0  # bm25 : texte ×1, titre ×POIDS_TITRE
 POIDS_DESCRIPTION = 1.5  # passage de description (ligne 1 d'une note avec en-tête)
 FACTEUR_REMPLACEE = 3  # rang d'une note remplacée (« remplace: » d'une autre note) multiplié par ce facteur
@@ -243,7 +243,7 @@ AGE_JOURNAL, FACTEUR_JOURNAL = 14, 0.6  # passage d'une note à POINT DE REPRISE
 # Reclassement : Qwen3-Reranker-4B par llama-server (ou l'ancien node-llama-cpp), seul juge de l'ordre des K_RECLASSE premiers passages
 # (banc privé de 200 questions : MRR 0,64 → 0,73 ; banc de 50 : 0,71 → 0,76 ; mesures du 22/11/2026, llama-server).
 RECLASSEUR = Path(os.environ.get("MEM_RECLASSEUR", Path.home() / ".local" / "share" / "mem" / "reclasseur"))
-K_RECLASSE, DELAI_RECLASSE = 10, 60  # passages renotés ; secondes
+K_RECLASSE, DELAI_RECLASSE = 20, 30  # passages renotés (20 depuis P330 : top 3 148→155 sur le banc 200, ~3 s de plus) ; secondes (30 depuis P331 : au-delà, classement par mots et sens)
 LONGUEUR_RECLASSE = 1500  # caractères de chaque passage montrés au reclasseur
 # Serveur qui garde le modèle chargé (llama-server --rerank, ou l'ancien serveur.mjs) : essayé d'abord ;
 # absent, mem lance reclasser.mjs.
@@ -1527,6 +1527,8 @@ def chercher(racine: Path, base: Path, mots: str, n=5, type_=None, depuis=None, 
                 break
     if reclasse:
         resultats = reclasser(mots, resultats)
+    if not archives:  # « archives seulement s'il manque des résultats » : ni le reclasseur (il ne juge que le texte)
+        resultats.sort(key=lambda r: r[3] == "archive")  # ni la fusion ne les font passer devant une note (P333)
     return (apres_remplacements(base, resultats) if periode else resultats)[:n]
 
 

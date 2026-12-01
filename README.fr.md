@@ -12,8 +12,8 @@ l'agent ne peut plus tout relire : il se rabat sur `grep`, et passe à côté de
 
 - **par mots** : SQLite FTS5 (BM25), accents ignorés, titres et descriptions pesés plus lourd ;
 - **par le sens** (facultatif) : vecteurs bge-m3 calculés par un Ollama local ;
-- **avec reclassement** (facultatif) : les 10 premiers passages sont renotés par
-  Qwen3-Reranker-4B, que `llama-server` (llama.cpp) garde chargé et qui note les 10 passages ensemble,
+- **avec reclassement** (facultatif) : les 20 premiers passages sont renotés par
+  Qwen3-Reranker-4B, que `llama-server` (llama.cpp) garde chargé et qui les note 10 à la fois,
   sans aucun appel réseau ; quand le système le permet, il tourne en plus enfermé sans réseau
   (`unshare -rn`, voir plus bas).
 
@@ -179,7 +179,7 @@ flowchart LR
   Q --> S["index du sens<br/>bge-m3, Ollama local"]
   W --> F["fusion des deux classements<br/>RRF"]
   S --> F
-  F --> R["reclassement des 10 premiers<br/>Qwen3-Reranker-4B, llama-server<br/>service mem-reclasseur, socket Unix"]
+  F --> R["reclassement des 20 premiers<br/>Qwen3-Reranker-4B, llama-server<br/>service mem-reclasseur, socket Unix"]
   R --> A["passages classés<br/>note:ligne"]
   N[("notes .md<br/>seule source de vérité")] -. "réindexées si elles changent" .-> W
   N -.-> S
@@ -188,7 +188,7 @@ flowchart LR
 - Les notes ne sont jamais modifiées par une recherche : `mem` tient à côté un index
   (`~/.local/share/mem/<projet>.db`), refait pour les seules notes qui ont changé.
 - Le sens et le reclassement sont facultatifs : sans Ollama, la recherche s'arrête aux mots ;
-  `--vite` s'arrête après la fusion (~0,3 s au lieu de ~3 à 4 s).
+  `--vite` s'arrête après la fusion (~0,3 s au lieu de ~7 s).
 - Tout reste sur la machine : Ollama en local, et le reclasseur ne fait aucun appel réseau.
 
 ## Installation
@@ -291,25 +291,32 @@ seuil, il demande à l'agent de lancer `/avant-clear`, avant que la session ne c
 ## Ce que ça coûte, ce que ça rapporte
 
 Nous avons fait les mesures sur un portable (Ryzen 7 8845HS, Radeon 780M intégrée, llama.cpp par
-Vulkan), avec une vraie mémoire de 183 notes.
+Vulkan), avec une vraie mémoire de 208 notes.
 
 | Mode | Durée d'une recherche |
 |---|---|
 | `--vite` (mots + sens) | ~0,3 s |
-| avec reclassement, service actif | ~3 à 4 s |
-| avec reclassement, processeur seul (`--cpu`) | ~17 à 22 s : utilisez `--vite` ou `MEM_RECLASSER=0` |
-| ancienne méthode Node.js, service actif | ~6 à 8 s |
+| avec reclassement, service actif | ~7 s |
+| avec reclassement, processeur seul (`--cpu`) | ~17 à 22 s pour 10 passages ; 20 passages (non mesuré) devraient prendre environ le double, au-delà de la limite de 30 s : `mem` renonce alors et garde l'ordre mots + sens, donc **une recherche coûte 30 s de plus sans rien gagner**. Sans carte graphique, coupez le reclassement : `--vite` ou `MEM_RECLASSER=0` |
+| ancienne méthode Node.js, service actif | ~6 à 8 s pour 10 passages ; 20 passages non mesuré, probablement ~12 à 16 s |
 
 Qualité, sur un banc **privé** de 200 questions écrites par un autre agent à partir de cette mémoire
-(paraphrases, situations, états passés). MRR : moyenne de 1/rang de la bonne note (1 = toujours en tête).
+(paraphrases, situations, états passés). MRR : moyenne de 1/rang de la bonne note parmi les 10 premières
+notes (1 = toujours en tête, 0 si elle n'y est pas). Mesuré le 1er décembre 2026.
 
-| | banc de 200 | banc de 50, qui a aussi servi à choisir le reclasseur |
+| | banc de 200 | banc de 50 |
 |---|---|---|
-| mots + sens | MRR 0,64 (114/200 en tête) | MRR 0,71 (32/50 en tête) |
-| mots + sens + reclassement | MRR 0,73 (135/200 en tête) | MRR 0,76 (35/50 en tête) |
+| mots + sens | MRR 0,65 (112/200 en tête) | MRR 0,65 (29/50 en tête) |
+| mots + sens + reclassement | MRR 0,78 (144/200 en tête, 179/200 dans les 10 premières) | MRR 0,79 (37/50 en tête) |
 
-Ces chiffres portent sur un seul corpus, en français, d'un seul projet, et le reclasseur a été choisi
-sur ce banc et sur un second de 50 questions. Avant de vous fier au reclassement, essayez-le sur vos
+Le sens pèse maintenant autant que les mots dans la fusion (il pesait moitié moins) : sur les questions
+reformulées, les mots seuls enterraient la bonne note que le sens avait trouvée, et le reclasseur ne la
+voyait jamais. Avec 20 passages renotés au lieu de 10, la bonne note arrive plus souvent jusqu'au
+reclasseur. Les notes archivées restent derrière les notes à jour, sauf si la question est datée ou
+les demande.
+
+Ces chiffres portent sur un seul corpus, en français, d'un seul projet, et le reclasseur, le poids du
+sens et le nombre de passages ont été choisis sur ces deux bancs. Avant de vous fier au reclassement, essayez-le sur vos
 propres questions avec `mem bench` (format dans `exemples/questions.tsv`).
 
 ## Retrouver un échange passé : `mem retrouver`
@@ -330,7 +337,7 @@ par le même filtre de secrets que les notes. Les fichiers sont lus au fil de l'
 s'est ajouté) ; une recherche calcule au passage les vecteurs d'au plus 300 nouveaux passages, `--indexer` (par
 exemple toutes les heures dans une minuterie) fait le reste.
 
-Classement : mots (BM25) et sens (bge-m3) fusionnés ; le sens compte pour moitié des mots, comme pour les notes. Mesuré
+Classement : mots (BM25) et sens (bge-m3) fusionnés ; le sens compte pour moitié des mots (pour les notes, autant). Mesuré
 sur trois petits bancs de vraies questions (54 au total, MRR) : ce réglage et un sens 8 fois plus
 lourd se valent en moyenne (0,71 et 0,69) ; le sens lourd gagne sur les questions reformulées, perd
 sur les mots-clés, et perd sur le seul jeu tenu à l'écart du réglage (0,67 contre 0,78). Le
@@ -399,7 +406,7 @@ pas le remonter. Sur le jeu 1, c'est l'inverse ; en moyenne, `mem code` et memto
 reclasseur se valent (0,92).
 
 Temps d'une recherche : 0,3 s avec `--vite`, environ 6 s avec le reclasseur (20 passages renotés,
-contre 10 pour les notes). Le regroupement des petits morceaux a été choisi après avoir passé le jeu 2 (il faisait
+comme pour les notes). Le regroupement des petits morceaux a été choisi après avoir passé le jeu 2 (il faisait
 0,85 sans) : ce jeu n'est donc plus tout à fait neutre. Ces chiffres viennent d'un seul dépôt.
 
 **Avec un agent.** Le même dépôt, 20 questions du jeu 2, un agent Claude Sonnet en session isolée

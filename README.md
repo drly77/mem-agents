@@ -11,8 +11,8 @@ everything: it falls back to `grep`, and misses whatever was written in other wo
 
 - **by words**: SQLite FTS5 (BM25), accent-insensitive, titles and descriptions weighted higher;
 - **by meaning** (optional): bge-m3 embeddings computed by a local Ollama;
-- **with reranking** (optional): the top 10 passages are rescored by Qwen3-Reranker-4B
-  which `llama-server` (llama.cpp) keeps loaded and which scores the 10 passages in one batch, with no
+- **with reranking** (optional): the top 20 passages are rescored by Qwen3-Reranker-4B
+  which `llama-server` (llama.cpp) keeps loaded and which scores them 10 at a time, with no
   network calls; where the system allows it, it also runs locked out of the network (`unshare -rn`,
   see below).
 
@@ -169,7 +169,7 @@ flowchart LR
   Q --> S["meaning index<br/>bge-m3, local Ollama"]
   W --> F["merge both rankings<br/>RRF"]
   S --> F
-  F --> R["rerank the top 10<br/>Qwen3-Reranker-4B, llama-server<br/>mem-reclasseur service, Unix socket"]
+  F --> R["rerank the top 20<br/>Qwen3-Reranker-4B, llama-server<br/>mem-reclasseur service, Unix socket"]
   R --> A["ranked passages<br/>note:line"]
   N[("Markdown notes<br/>the only source of truth")] -. "reindexed when they change" .-> W
   N -.-> S
@@ -178,7 +178,7 @@ flowchart LR
 - A search never modifies the notes: `mem` keeps an index next to them
   (`~/.local/share/mem/<project>.db`), rebuilt only for the notes that changed.
 - Meaning and reranking are optional: without Ollama, search stops at words;
-  `--fast` stops after the merge (~0.3 s instead of ~3 to 4 s).
+  `--fast` stops after the merge (~0.3 s instead of ~7 s).
 - Everything stays on the machine: Ollama runs locally, and the reranker makes no network calls.
 
 ## Install
@@ -279,25 +279,31 @@ agent to run `/avant-clear`, before the session gets too expensive.
 ## Cost and benefit
 
 We ran the measurements on a laptop (Ryzen 7 8845HS, integrated Radeon 780M, llama.cpp over
-Vulkan), with a real memory of 183 notes.
+Vulkan), with a real memory of 208 notes.
 
 | Mode | Time per search |
 |---|---|
 | `--fast` (words + meaning) | ~0.3 s |
-| reranking, service running | ~3 to 4 s |
-| reranking, CPU only (`--cpu`) | ~17 to 22 s: use `--fast` or `MEM_RECLASSER=0` |
-| older Node.js method, service running | ~6 to 8 s |
+| reranking, service running | ~7 s |
+| reranking, CPU only (`--cpu`) | ~17 to 22 s with 10 passages; 20 passages (not measured) should take about twice that, past the 30 s limit: `mem` then gives up and keeps the words + meaning order, so **a search costs 30 s more for no gain**. Without a GPU, turn reranking off: `--fast` or `MEM_RECLASSER=0` |
+| older Node.js method, service running | ~6 to 8 s with 10 passages; 20 passages not measured, probably ~12 to 16 s |
 
 Quality, on a **private** benchmark of 200 questions written by another agent from that memory
-(paraphrases, situations, past states). MRR: mean of 1/rank of the right note (1 = always first).
+(paraphrases, situations, past states). MRR: mean of 1/rank of the right note among the first 10 notes
+(1 = always first, 0 when it is not there). Measured on 1 December 2026.
 
-| | 200-question set | 50-question set, also used to choose the reranker |
+| | 200-question set | 50-question set |
 |---|---|---|
-| words + meaning | MRR 0.64 (114/200 ranked first) | MRR 0.71 (32/50 ranked first) |
-| words + meaning + reranking | MRR 0.73 (135/200 ranked first) | MRR 0.76 (35/50 ranked first) |
+| words + meaning | MRR 0.65 (112/200 ranked first) | MRR 0.65 (29/50 ranked first) |
+| words + meaning + reranking | MRR 0.78 (144/200 ranked first, 179/200 in the top 10) | MRR 0.79 (37/50 ranked first) |
 
-These figures cover a single corpus, in French, from a single project, and the reranker was chosen
-on these sets. Before relying on reranking, try it on your own questions with `mem bench` (format in
+Meaning now weighs as much as words in the merge (it weighed half before): on rephrased questions, words
+alone buried the right note that meaning had found, and the reranker never saw it. With 20 passages
+reranked instead of 10, the right note reaches the reranker more often. Archived notes stay behind
+current ones unless the question is dated or asks for them.
+
+These figures cover a single corpus, in French, from a single project, and the reranker, the meaning
+weight and the number of passages were chosen on these sets. Before relying on reranking, try it on your own questions with `mem bench` (format in
 `exemples/questions.tsv`).
 
 ## Finding a past conversation: `mem recall`
@@ -317,7 +323,7 @@ subagents stay out. Every line goes through the same secret filter as the notes.
 incrementally (only what was appended); a search embeds at most 300 new passages, `--index` (for
 instance hourly from a timer) does the rest.
 
-Ranking: words (BM25) and meaning (bge-m3) fused; meaning counts half as much as words, as for notes. Measured on
+Ranking: words (BM25) and meaning (bge-m3) fused; meaning counts half as much as words (for notes, as much). Measured on
 three small benches of real questions (54 in total, MRR): this setting and an 8 times heavier
 meaning weight are even on average (0.71 and 0.69); heavy meaning wins on rephrased questions, loses
 on keywords, and loses on the only set held out from tuning (0.67 against 0.78). The reranker gained
@@ -385,7 +391,7 @@ way round; on average, `mem code` and memtomem with our reranker are even
 (0.92).
 
 Time per search: 0.3 s with `--fast`, about 6 s with the reranker (20 passages rescored,
-against 10 for notes). Grouping small pieces was chosen after running set 2 (it scored 0.85 without), so that set is
+as for notes). Grouping small pieces was chosen after running set 2 (it scored 0.85 without), so that set is
 no longer fully neutral. These figures come from a single repository. The questions are in French.
 
 **With an agent.** Same repository, 20 questions from set 2, a Claude Sonnet agent in an isolated
