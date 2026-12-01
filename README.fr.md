@@ -34,6 +34,24 @@ Le code et la documentation ont été écrits avec ces agents. Je décide de ce 
 valide les changements et je fais refaire les mesures ; les agents écrivent le code et les textes,
 se relisent entre eux et lancent les tests.
 
+**Comparé à des outils libres.** Pendant que `mem` prenait forme, nous l'avons mis face à des outils
+libres, sur la même mémoire de notes **en français** et les mêmes questions. MRR : moyenne de 1/rang de
+la bonne note dans les 10 premières notes trouvées (1 = toujours en tête), calculé de la même façon pour
+les deux côtés, sauf face à basic-memory : `mem` y était jugé sur ses 10 premiers passages (deux au plus par note),
+une règle un peu plus sévère pour lui. Le chiffre de `mem` est celui de sa version du jour de l'essai : il a progressé depuis
+(voir « Ce que ça coûte, ce que ça rapporte »).
+
+| Outil | Mesure | À retenir |
+|---|---|---|
+| **basic-memory** 1.0.0 | MRR 0,41 au mieux, contre 0,69 pour `mem` le même jour (200 questions) | bonne note en tête 60 fois sur 200 ; modèle de sens par défaut (bge-small-en, **anglais**), non remplacé |
+| **qmd** 2.9.0 | MRR 0,60 au mieux, contre 0,71 pour `mem` le même jour (200 questions) | écart surtout sur les **questions reformulées** (0,39 contre 0,59) ; sa recherche par mots (`qmd search`, question entière) exige tous les mots : 6 questions sur 200 en tête ; sa réécriture des questions (modèle par défaut) mêle de l'**anglais** au français dans environ une réécriture sur quatre et fait **baisser** le score (0,60 → 0,57) ; avec un modèle de sens multilingue (Qwen3-Embedding-0.6B), les modes essayés restent sous 0,60 |
+| **Hindsight** | sur **20 questions** seulement : bonne note en tête 13 fois, contre 18 pour `mem` | il faut un **modèle de langue** pour apprendre les notes (2,6 millions de jetons pour 194 notes) ; modèle de sens par défaut **anglais seul**, remplacé pour l'essai par un modèle multilingue (multilingual-e5-small) |
+| **memtomem** 0.7.12 | sur le code : **jeu égal** avec `mem code` une fois branché sur notre reclasseur | détail dans la section `mem code` |
+
+Ce sont des mesures sur **notre usage**, sur un banc **privé** que vous ne pourrez pas rejouer, pas un
+classement de ces outils : ils font aussi ce que `mem` ne fait pas (Hindsight rédige des synthèses,
+par exemple). Pour comparer sur vos propres notes, écrivez vos questions et lancez `mem bench`.
+
 ## Ce que fait `mem`
 
 **`mem` s'arrête à la recherche.** Une chaîne RAG va chercher des passages, les colle d'elle-même dans
@@ -394,15 +412,15 @@ question sur 40 pèse environ 0,02).
 | | jeu 1 | jeu 2 |
 |---|---|---|
 | `grep` mécanique des mots de la question | 0,34 | 0,26 |
-| memtomem 0.7.12 (hybride, bge-m3) | 0,75 | 0,78 |
-| memtomem + le reclasseur de mem | 0,91 | 0,93 |
+| **memtomem** 0.7.12 (hybride, bge-m3) | 0,75 | 0,78 |
+| **memtomem** + le reclasseur de mem | 0,91 | 0,93 |
 | `mem code --vite` | 0,87 | 0,78 |
 | `mem code` | 0,94 | 0,90 |
 
-Sur le jeu 2, `mem code` rate 3 questions que memtomem rattrape en partie : des reformulations
+Sur le jeu 2, `mem code` rate 3 questions que **memtomem** rattrape en partie : des reformulations
 sans aucun mot commun avec le code (« un cadenas posé sur le disque » pour un verrou de fichier). Le
 bon fichier n'entre alors pas dans les 20 candidats que mem donne au reclasseur, qui ne peut donc
-pas le remonter. Sur le jeu 1, c'est l'inverse ; en moyenne, `mem code` et memtomem avec notre
+pas le remonter. Sur le jeu 1, c'est l'inverse ; en moyenne, `mem code` et **memtomem** avec notre
 reclasseur se valent (0,92).
 
 Temps d'une recherche : 0,3 s avec `--vite`, environ 6 s avec le reclasseur (20 passages renotés,

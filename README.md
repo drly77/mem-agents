@@ -32,6 +32,23 @@ The code and the documentation were written with these agents. I decide what nee
 the changes and have the measurements re-run; the agents write the code and the text, review each
 other's work and run the tests.
 
+**Compared with open-source tools.** While `mem` was taking shape, we set it against open-source
+tools, on the same memory of notes **in French** and the same questions. MRR: mean of 1/rank of the
+right note in the first 10 notes found (1 = always first), computed the same way on both sides, except
+against basic-memory, where `mem` was judged on its first 10 passages (at most two per note), a slightly stricter
+rule for it. The `mem` figure is that of its version on the day of the test: it has improved since (see "Cost and benefit").
+
+| Tool | Measure | Takeaway |
+|---|---|---|
+| **basic-memory** 1.0.0 | MRR 0.41 at best, against 0.69 for `mem` the same day (200 questions) | right note first 60 times out of 200; default embedding model (bge-small-en, **English**), not replaced |
+| **qmd** 2.9.0 | MRR 0.60 at best, against 0.71 for `mem` the same day (200 questions) | the gap is mostly on **rephrased questions** (0.39 against 0.59); its word search (`qmd search`, whole question) requires every word: 6 questions out of 200 ranked first; its query rewriting (default model) mixes **English** into the French in about one rewrite out of four and **lowers** the score (0.60 → 0.57); with a multilingual embedding model (Qwen3-Embedding-0.6B), the modes tried stay below 0.60 |
+| **Hindsight** | on **20 questions** only: right note first 13 times, against 18 for `mem` | needs a **language model** to learn the notes (2.6 million tokens for 194 notes); default embedding model is **English only**, replaced for the test by a multilingual one (multilingual-e5-small) |
+| **memtomem** 0.7.12 | on code: **even** with `mem code` once plugged into our reranker | details in the `mem code` section |
+
+These are measurements on **our use case**, on a **private** benchmark you cannot rerun, not a ranking
+of these tools: they also do things `mem` does not (Hindsight writes summaries, for instance). To
+compare on your own notes, write your questions and run `mem bench`.
+
 ## What `mem` does
 
 **`mem` stops at search.** A RAG pipeline retrieves passages, pastes them into the model's prompt on
@@ -379,15 +396,15 @@ of 40 weighs about 0.02).
 | | set 1 | set 2 |
 |---|---|---|
 | mechanical `grep` of the question's words | 0.34 | 0.26 |
-| memtomem 0.7.12 (hybrid, bge-m3) | 0.75 | 0.78 |
-| memtomem + mem's reranker | 0.91 | 0.93 |
+| **memtomem** 0.7.12 (hybrid, bge-m3) | 0.75 | 0.78 |
+| **memtomem** + mem's reranker | 0.91 | 0.93 |
 | `mem code --fast` | 0.87 | 0.78 |
 | `mem code` | 0.94 | 0.90 |
 
-On set 2, `mem code` misses 3 questions that memtomem partly recovers: rewordings sharing no word
+On set 2, `mem code` misses 3 questions that **memtomem** partly recovers: rewordings sharing no word
 with the code ("a padlock on the disk" for a file lock). The right file then does not make it into
 the 20 candidates mem hands to the reranker, which therefore cannot lift it. On set 1 it is the other
-way round; on average, `mem code` and memtomem with our reranker are even
+way round; on average, `mem code` and **memtomem** with our reranker are even
 (0.92).
 
 Time per search: 0.3 s with `--fast`, about 6 s with the reranker (20 passages rescored,
