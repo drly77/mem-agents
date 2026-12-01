@@ -87,6 +87,16 @@ mem handover point.md                        # new handover note before /clear o
 mem selftest
 ```
 
+### See the links: `mem graph`
+
+`mem graph "deploy" --open` opens the notes found in your browser, with the notes they cite and the notes that
+cite them. Click a note to see its description and its links; a replaced note is linked by a dashed line.
+
+![mem graph on a demo memory: the notes found for "deploy", their links, and the side panel of the selected note](docs/graph.png)
+
+*A demo memory with made-up notes. The page is a single local file that loads nothing from the network; it holds
+your paths and note descriptions, so do not publish it as is.*
+
 ## Why this tool
 
 `mem` came out of a cost problem as much as a search problem. In Claude Code, **every turn rereads the

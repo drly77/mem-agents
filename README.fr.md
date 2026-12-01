@@ -93,6 +93,17 @@ mem point point.md                           # point de reprise neuf avant /clea
 mem selftest
 ```
 
+### Voir les liens : `mem graphe`
+
+`mem graphe "déploiement" --ouvrir` ouvre dans le navigateur les notes trouvées, avec les notes qu'elles citent et
+celles qui les citent. Un clic sur une note montre sa description et ses liens ; une note remplacée est reliée par
+un trait en tirets.
+
+![mem graphe sur une mémoire de démonstration : les notes trouvées pour « deploy », leurs liens et le panneau de la note choisie](docs/graph.png)
+
+*Mémoire de démonstration, aux notes inventées (en anglais). La page est un seul fichier local, qui ne charge
+rien du réseau ; elle contient vos chemins et les descriptions de vos notes : ne la publiez pas telle quelle.*
+
 ## Pourquoi cet outil
 
 `mem` est né d'un problème de coût autant que de recherche. Dans Claude Code, **chaque échange
