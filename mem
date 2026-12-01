@@ -15,8 +15,8 @@ comptée dans `mem etat`, sans son contenu.
     mem ajouter --type project "titre" < texte
     mem indexer | mem etat
     mem perimes [--depot D] [--dans project/]   (renvois morts : chemin, fichier, commit, note de l'index ;
-                                                 renvois vers une note remplacée ou archivée ; lignes qui
-                                                 ressemblent à un secret non contrôlées)
+                                                 renvois vers une note remplacée ou archivée ; notes que rien
+                                                 ne cite ; lignes qui ressemblent à un secret non contrôlées)
     mem voisins NOTE   (notes qui disent déjà la même chose ; code 1 s'il y en a)
     mem doublons [--seuil 0.88] [--dans feedback/]   (notes qui se répètent ou se contredisent)
     mem selftest   (lignes pièges du filtre de secrets et des commandes, dans une mémoire jetable)
@@ -2516,6 +2516,26 @@ def montrer_liens(racine: Path, cible: str, niveaux: int = 1, archives: bool = F
     return 0
 
 
+def notes_orphelines(racine: Path, dans: str | None = None) -> list[tuple[str, str]]:
+    """Notes que rien ne cite (P322, 01/12/2026) : ni une autre note ([[nom]], [titre](x.md), remplace:), ni un
+    index MEMORY.md ; on ne les retrouve que par mem chercher. Une citation venue de archive/ ne compte pas.
+    Hors archive/ et index. [(note, description)], triées par chemin ; dans : comme mem perimes --dans.
+    Limite : une ligne qui ressemble à un secret n'est pas lue par graphe_liens ; la note qu'elle seule cite sort
+    alors ici à tort (rare, prix voulu du filtre)."""
+    sortants, descriptions, _, _ = graphe_liens(racine)
+    entrants = _entrants(sortants)
+    trouvees = []
+    for rel in sorted(sortants):
+        if rel.startswith("archive/") or _est_index(rel):
+            continue
+        if dans and not (rel.startswith(dans) if dans.endswith("/") else rel == dans):
+            continue
+        if any(not s.startswith("archive/") and s != rel for s, _, _ in entrants.get(rel, [])):
+            continue
+        trouvees.append((rel, descriptions.get(rel, "")))
+    return trouvees
+
+
 def perimes(racine: Path, depots: list[Path] | None = None, n: int = 30, dans: str | None = None) -> int:
     """Notes qui renvoient à ce qui n'existe plus ici : chemin local, fichier du dépôt ou de la mémoire, commit,
     note de l'index. Code 1 s'il y en a. Ce qui vit ailleurs (VPS, VM, branche non récupérée) sort aussi :
@@ -2555,6 +2575,19 @@ def perimes(racine: Path, depots: list[Path] | None = None, n: int = 30, dans: s
         print(tr(f"\nLiens [[…]] sans note ({len(liens)}, des notes à écrire, pas forcément une erreur) : ",
                  f"\n[[…]] links without a note ({len(liens)}, notes still to write, not necessarily an error): ")
               + ", ".join(sorted(liens)))
+    orphelines = notes_orphelines(racine, dans)
+    if orphelines:
+        print(tr(f"\nNotes que rien ne cite : {len(orphelines)} (ni une autre note, ni l'index MEMORY.md : seul mem"
+                 " chercher les trouve ; à rattacher à une note ou à l'index ; à archiver seulement si elle n'est plus vraie)",
+                 f"\nNotes nothing cites: {len(orphelines)} (no other note, no MEMORY.md index: only mem search"
+                 " finds them; link them from a note or the index; archive one only if it is no longer true)"))
+        for rel, desc in orphelines[:n]:
+            if len(desc) > LIENS_DESCRIPTION_MAX:
+                desc = desc[:LIENS_DESCRIPTION_MAX - 1].rstrip() + "…"
+            print(f"    {rel}" + (f" — {desc}" if desc else ""))
+        if len(orphelines) > n:
+            print(tr(f"    … {len(orphelines) - n} de plus : --n {len(orphelines)}",
+                     f"    … {len(orphelines) - n} more: --n {len(orphelines)}"))
     if morts or index_morts or vieux:
         print(tr("\nPour chaque renvoi : vérifier en direct, puis corriger la note (ou la passer en archive si elle"
                  " ne décrit plus que le passé).",
@@ -3002,6 +3035,23 @@ def _selftest() -> int:
             cas(tr("perimes : section « remplacée ou archivée » affichée, code 1",
                    "stale: « replaced or archived » section shown, code 1"),
                 rc == 1 and tr("remplacée par project/neuve.md", "replaced by project/neuve.md") in out.getvalue())
+            # Notes que rien ne cite (P322) : n ne cite qu'elle-même et a quitté l'index, lit n'est citée par
+            # personne, seule ne l'est que depuis archive/ ; ancienne (index, remplace:), neuve et double sont citées.
+            (mp / "project" / "seule.md").write_text("---\nname: seule\ndescription: d\n---\n- x\n", encoding="utf-8")
+            (mp / "archive" / "cite-seule.md").write_text("- [[seule]]\n", encoding="utf-8")
+            cas(tr("perimes : notes que rien ne cite (soi-même et archive/ ne comptent pas)",
+                   "stale: notes nothing cites (itself and archive/ do not count)"),
+                notes_orphelines(mp) == [("project/lit.md", ""), ("project/n.md", ""), ("project/seule.md", "d")]
+                and notes_orphelines(mp, "project/seule.md") == [("project/seule.md", "d")]
+                and notes_orphelines(mp, "archive/") == [])
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                rc = perimes(mp, [dep], n=1)
+            cas(tr("perimes : section des notes que rien ne cite affichée, tronquée par --n, code inchangé",
+                   "stale: section of notes nothing cites shown, cut by --n, code unchanged"),
+                rc == 1 and tr("Notes que rien ne cite : 3", "Notes nothing cites: 3") in out.getvalue()
+                and "project/lit.md" in out.getvalue() and "project/seule.md" not in out.getvalue())
+            (mp / "project" / "seule.md").unlink()
+            (mp / "archive" / "cite-seule.md").unlink()
             # mem liens (P320) : cite, citée par, archives à part, index, remplacements, syntaxe entre `…` et web tues.
             (mp / "project" / "code.md").write_text(
                 "---\nname: code\ndescription: syntaxe\n---\n- `[[ancienne]]` [[absente]] [[a…]] [w](https://a.b/c.md)"
@@ -4315,8 +4365,10 @@ def main(argv=None) -> int:
                    help=tr("dossier, base, nombre de notes, lignes écartées comme secrets",
                            "folder, database, note count, lines withheld as secrets"))
     per = commande(sub, "perimes", "stale", parents=[commun],
-                         help=tr("notes qui renvoient à ce qui n'existe plus, ou à une note remplacée ou archivée",
-                                 "notes that point to things that no longer exist, or to a replaced or archived note"))
+                         help=tr("notes qui renvoient à ce qui n'existe plus, ou à une note remplacée ou archivée ; "
+                                 "notes que rien ne cite",
+                                 "notes that point to things that no longer exist, or to a replaced or archived note; "
+                                 "notes nothing cites"))
     per.add_argument(*deux_noms("--depot", "--repo"), dest="depot", metavar=tr("DEPOT", "REPO"), type=Path, action="append",
                      help=tr("dépôt git où chercher fichiers et commits (répétable)",
                              "git repository to look up files and commits in (repeatable)"))
