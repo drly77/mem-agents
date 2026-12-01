@@ -5,7 +5,7 @@
 Claude Code, like OpenClaude, keeps a memory for each project. It is a set of Markdown notes in
 `~/.claude/projects/<project>/memory/`, plus a `MEMORY.md` index the agent rereads at every session.
 With a handful of notes, that works fine. Past a few dozen, the agent can no longer reread
-everything: it falls back to `grep`, and misses whatever was written in other words.
+everything: it falls back to `grep`, and misses what was written in other words.
 
 `mem` is a single Python script that searches those notes **locally**:
 
@@ -53,7 +53,9 @@ compare on your own notes, write your questions and run `mem bench`.
 
 **`mem` stops at search.** A RAG pipeline retrieves passages, pastes them into the model's prompt on
 its own, and has the model write an answer from them. `mem` only does the first step: it is a command the agent runs when it needs it, just as it would run `grep`. But `grep`
-only finds the exact words; `mem` also finds a passage written in other words. It returns passages
+only finds what matches the pattern it is given, exact words or a regular expression: a passage that
+says the same thing in other words escapes it unless those words were anticipated in the pattern;
+`mem` can find it by meaning. It returns passages
 ranked from most to least relevant, with their location (`note:line`); no model writes an answer, and nothing is added to the prompt behind the
 agent's back. The agent reads the passages, opens the note if needed, and cites it. The reranker
 only reorders results, it never generates text. The hooks provided, all optional (below), only add short notices

@@ -5,7 +5,7 @@
 Claude Code, comme OpenClaude, garde une mémoire pour chaque projet. Ce sont des notes Markdown
 rangées dans `~/.claude/projects/<projet>/memory/`, avec un index, `MEMORY.md`, que l'agent relit
 à chaque session. Tant que les notes sont peu nombreuses, tout va bien. Passé quelques dizaines,
-l'agent ne peut plus tout relire : il se rabat sur `grep`, et passe à côté de tout ce qui a été
+l'agent ne peut plus tout relire : il se rabat sur `grep`, et passe à côté de ce qui a été
 écrit avec d'autres mots.
 
 `mem` est un seul script Python qui cherche dans ces notes **en local** :
@@ -57,7 +57,9 @@ par exemple). Pour comparer sur vos propres notes, écrivez vos questions et lan
 **`mem` s'arrête à la recherche.** Une chaîne RAG va chercher des passages, les colle d'elle-même dans
 l'invite du modèle, et lui fait rédiger une réponse à partir d'eux. `mem` ne fait que la première
 étape : c'est une commande que l'agent lance quand il en a besoin, au même titre que `grep`. Mais
-`grep` ne trouve que les mots exacts ; `mem` trouve aussi un passage écrit avec d'autres mots. Il
+`grep` ne trouve que ce qui correspond au motif qu'on lui donne, mots exacts ou expression régulière :
+un passage qui dit la même chose avec d'autres mots lui échappe, à moins d'avoir prévu ces mots dans
+le motif ; `mem` peut le trouver par le sens. Il
 rend des passages classés du plus pertinent au moins pertinent, avec leur emplacement
 (`note:ligne`) ; aucun modèle ne rédige de réponse, et rien n'est ajouté à l'invite dans le dos de l'agent. L'agent lit les passages, ouvre la note au
 besoin, et la cite. Le reclassement ne fait que réordonner les résultats, il ne génère aucun texte.
