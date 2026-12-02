@@ -230,7 +230,7 @@ flowchart LR
 - Les notes ne sont jamais modifiées par une recherche : `mem` tient à côté un index
   (`~/.local/share/mem/<projet>.db`), refait pour les seules notes qui ont changé.
 - Le sens et le reclassement sont facultatifs : sans Ollama, la recherche s'arrête aux mots ;
-  `--vite` s'arrête après la fusion (~0,3 s au lieu de ~7 s).
+  `--vite` s'arrête après la fusion (~0,3 s au lieu de ~11 s).
 - Tout reste sur la machine : Ollama en local, et le reclasseur ne fait aucun appel réseau.
 
 ## Installation
@@ -338,24 +338,32 @@ Vulkan), avec une vraie mémoire de 208 notes.
 | Mode | Durée d'une recherche |
 |---|---|
 | `--vite` (mots + sens) | ~0,3 s |
-| avec reclassement, service actif | ~7 s |
+| avec reclassement, service actif | ~11 s (~7 s avant le regroupement des puces, voir plus bas) |
 | avec reclassement, processeur seul (`--cpu`) | ~17 à 22 s pour 10 passages ; 20 passages (non mesuré) devraient prendre environ le double, au-delà de la limite de 30 s : `mem` renonce alors et garde l'ordre mots + sens, donc **une recherche coûte 30 s de plus sans rien gagner**. Sans carte graphique, coupez le reclassement : `--vite` ou `MEM_RECLASSER=0` |
 | ancienne méthode Node.js, service actif | ~6 à 8 s pour 10 passages ; 20 passages non mesuré, probablement ~12 à 16 s |
 
 Qualité, sur un banc **privé** de 200 questions écrites par un autre agent à partir de cette mémoire
 (paraphrases, situations, états passés). MRR : moyenne de 1/rang de la bonne note parmi les 10 premières
-notes (1 = toujours en tête, 0 si elle n'y est pas). Mesuré le 1er décembre 2026.
+notes (1 = toujours en tête, 0 si elle n'y est pas). Mesuré les 1er et 2 décembre 2026.
 
 | | banc de 200 | banc de 50 |
 |---|---|---|
 | mots + sens | MRR 0,65 (112/200 en tête) | MRR 0,65 (29/50 en tête) |
 | mots + sens + reclassement | MRR 0,78 (144/200 en tête, 179/200 dans les 10 premières) | MRR 0,79 (37/50 en tête) |
+| mots + sens + reclassement, puces regroupées | MRR 0,82 (154/200 en tête, 179/200 dans les 10 premières) | MRR 0,85 (41/50 en tête) |
 
 Le sens pèse maintenant autant que les mots dans la fusion (il pesait moitié moins) : sur les questions
 reformulées, les mots seuls enterraient la bonne note que le sens avait trouvée, et le reclasseur ne la
 voyait jamais. Avec 20 passages renotés au lieu de 10, la bonne note arrive plus souvent jusqu'au
 reclasseur. Les notes archivées restent derrière les notes à jour, sauf si la question est datée ou
 les demande.
+
+Les puces voisines d'une note forment maintenant un seul passage, jusqu'à 1 500 caractères ; une puce
+datée en ouvre toujours un nouveau, pour garder sa date. Chaque passage porte plus de contexte : la bonne
+note arrive plus souvent en tête, pour les questions directes comme pour les reformulées, au prix
+d'environ 4 s de plus par recherche, surtout parce que le reclasseur lit des passages plus longs. Sans
+sens ni reclassement, le gain est plus faible (MRR 0,53 → 0,56 sur le banc de 200). À l'affichage, un
+passage long montre sa première ligne et les lignes qui contiennent les mots cherchés.
 
 Ces chiffres portent sur un seul corpus, en français, d'un seul projet, et le reclasseur, le poids du
 sens et le nombre de passages ont été choisis sur ces deux bancs. Avant de vous fier au reclassement, essayez-le sur vos

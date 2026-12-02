@@ -219,7 +219,7 @@ flowchart LR
 - A search never modifies the notes: `mem` keeps an index next to them
   (`~/.local/share/mem/<project>.db`), rebuilt only for the notes that changed.
 - Meaning and reranking are optional: without Ollama, search stops at words;
-  `--fast` stops after the merge (~0.3 s instead of ~7 s).
+  `--fast` stops after the merge (~0.3 s instead of ~11 s).
 - Everything stays on the machine: Ollama runs locally, and the reranker makes no network calls.
 
 ## Install
@@ -325,23 +325,31 @@ Vulkan), with a real memory of 208 notes.
 | Mode | Time per search |
 |---|---|
 | `--fast` (words + meaning) | ~0.3 s |
-| reranking, service running | ~7 s |
+| reranking, service running | ~11 s (~7 s before bullets were grouped, see below) |
 | reranking, CPU only (`--cpu`) | ~17 to 22 s with 10 passages; 20 passages (not measured) should take about twice that, past the 30 s limit: `mem` then gives up and keeps the words + meaning order, so **a search costs 30 s more for no gain**. Without a GPU, turn reranking off: `--fast` or `MEM_RECLASSER=0` |
 | older Node.js method, service running | ~6 to 8 s with 10 passages; 20 passages not measured, probably ~12 to 16 s |
 
 Quality, on a **private** benchmark of 200 questions written by another agent from that memory
 (paraphrases, situations, past states). MRR: mean of 1/rank of the right note among the first 10 notes
-(1 = always first, 0 when it is not there). Measured on 1 December 2026.
+(1 = always first, 0 when it is not there). Measured on 1 and 2 December 2026.
 
 | | 200-question set | 50-question set |
 |---|---|---|
 | words + meaning | MRR 0.65 (112/200 ranked first) | MRR 0.65 (29/50 ranked first) |
 | words + meaning + reranking | MRR 0.78 (144/200 ranked first, 179/200 in the top 10) | MRR 0.79 (37/50 ranked first) |
+| words + meaning + reranking, grouped bullets | MRR 0.82 (154/200 ranked first, 179/200 in the top 10) | MRR 0.85 (41/50 ranked first) |
 
 Meaning now weighs as much as words in the merge (it weighed half before): on rephrased questions, words
 alone buried the right note that meaning had found, and the reranker never saw it. With 20 passages
 reranked instead of 10, the right note reaches the reranker more often. Archived notes stay behind
 current ones unless the question is dated or asks for them.
+
+Neighbouring bullets of a note now form a single passage, up to 1,500 characters; a dated bullet always
+starts a new one, so it keeps its date. Each passage carries more context: the right note comes first
+more often, for direct and rephrased questions alike, at the cost of about 4 s more per search, mostly
+because the reranker reads longer passages. Without meaning or reranking, the gain is smaller (MRR 0.53 →
+0.56 on the 200-question set). In the output, a long passage shows its first line and the lines that
+contain the searched words.
 
 These figures cover a single corpus, in French, from a single project, and the reranker, the meaning
 weight and the number of passages were chosen on these sets. Before relying on reranking, try it on your own questions with `mem bench` (format in
