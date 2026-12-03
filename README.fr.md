@@ -2,6 +2,13 @@
 
 *English: [README.md](README.md)*
 
+<details>
+<summary>Le storyboard de mem en 10 plans</summary>
+
+![Storyboard de mem en dix plans : les notes s'empilent ; grep rate ce qui est dit avec d'autres mots ; recherche par les mots et par le sens ; un relecteur local renote les 20 premiers passages ; des passages note:ligne, pas une réponse ; point de reprise avant /clear ; reprise après /clear ; mem retrouver et mem code ; entretien avec mem perimes et mem doublons ; mesures, MRR 0,65 puis 0,78 puis 0,82](docs/storyboard.fr.png)
+
+</details>
+
 Claude Code, comme OpenClaude, garde une mémoire pour chaque projet. Ce sont des notes Markdown
 rangées dans `~/.claude/projects/<projet>/memory/`, avec un index, `MEMORY.md`, que l'agent relit
 à chaque session. Tant que les notes sont peu nombreuses, tout va bien. Passé quelques dizaines,

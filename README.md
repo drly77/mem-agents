@@ -2,6 +2,13 @@
 
 *Français : [README.fr.md](README.fr.md)*
 
+<details>
+<summary>The mem storyboard in 10 shots</summary>
+
+![mem storyboard in ten shots: notes pile up; grep misses what is said in other words; search by words and by meaning; a local reranker rescores the top 20 passages; note:line passages, not an answer; handover note before /clear; resume after /clear; mem recall and mem code; upkeep with mem stale and mem duplicates; measurements, MRR 0.65 then 0.78 then 0.82](docs/storyboard.en.png)
+
+</details>
+
 Claude Code, like OpenClaude, keeps a memory for each project. It is a set of Markdown notes in
 `~/.claude/projects/<project>/memory/`, plus a `MEMORY.md` index the agent rereads at every session.
 With a handful of notes, that works fine. Past a few dozen, the agent can no longer reread
