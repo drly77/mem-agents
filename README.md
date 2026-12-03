@@ -107,11 +107,11 @@ mem neighbors project/x.md                   # notes that already say what x.md 
 mem stale                                    # dead references: path, file, commit, index entry;
                                              # and references to a replaced (remplace:) or archived note;
                                              # and notes nothing cites (no other note, no index);
-                                             # a file hash or a commit next to a file or repository named
-                                             # on the same line is checked there, not reported as dead
+                                             # a file hash or a commit with a file or repository named
+                                             # on the same line is checked against it, and reported only if it does not match
 mem bench questions.tsv                      # top 1, top 3, MRR on your own questions
 mem recall "why did we drop the old relay?"  # past conversations (Claude Code transcripts), see below
-mem recall --show 1a2b3c4d:120               # that message and its neighbors (or the nearest message)
+mem recall --show 1a2b3c4d:120               # that message and its neighbors (on a line with no message: the nearest one)
 mem code "where is scheduled sending handled"  # in the current repository's code, see below
 mem handover point.md                        # new handover note before /clear or /compact
 mem selftest
