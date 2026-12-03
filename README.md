@@ -7,9 +7,11 @@
 
 ![mem storyboard in ten shots: notes pile up; grep misses what is said in other words; search by words and by meaning; a local reranker rescores the top 20 passages; note:line passages, not an answer; handover note before /clear; resume after /clear; mem recall and mem code; upkeep with mem stale and mem duplicates; measurements, MRR 0.65 then 0.78 then 0.82](docs/storyboard.en.png)
 
+The same as a web page, with a summary and the everyday commands (in French): [mem storyboard](https://claude.ai/artifact/WivWoHFhqe5KCxUskJGUHg).
+
 </details>
 
-Claude Code, like OpenClaude, keeps a memory for each project. It is a set of Markdown notes in
+**Claude Code**, like **OpenClaude**, keeps a memory for each project. It is a set of Markdown notes in
 `~/.claude/projects/<project>/memory/`, plus a `MEMORY.md` index the agent rereads at every session.
 With a handful of notes, that works fine. Past a few dozen, the agent can no longer reread
 everything: it falls back to `grep`, and misses what was written in other words.
