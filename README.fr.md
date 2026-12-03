@@ -113,10 +113,12 @@ mem doublons                                 # notes qui se répètent ou se con
 mem voisins project/x.md                     # notes qui disent déjà ce que dit x.md (hook : integration/mem-voisins-hook.py)
 mem perimes                                  # renvois morts : chemin, fichier, commit, note de l'index ;
                                              # et renvois vers une note remplacée (remplace:) ou rangée dans archive/ ;
-                                             # et notes que rien ne cite (ni une autre note, ni l'index)
+                                             # et notes que rien ne cite (ni une autre note, ni l'index) ;
+                                             # une empreinte de fichier ou un commit à côté d'un fichier ou
+                                             # d'un dépôt nommé sur la même ligne y est vérifié, pas signalé mort
 mem bench questions.tsv                      # top 1, top 3, MRR sur vos propres questions
 mem retrouver "pourquoi l'ancien relais ?"   # échanges passés (transcriptions de Claude Code), voir plus bas
-mem retrouver --voir 1a2b3c4d:120            # ce message et ses voisins
+mem retrouver --voir 1a2b3c4d:120            # ce message et ses voisins (ou le message le plus proche)
 mem code "où est géré l'envoi programmé"     # dans le code du dépôt courant, voir plus bas
 mem point point.md                           # point de reprise neuf avant /clear ou /compact
 mem selftest

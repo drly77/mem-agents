@@ -2247,6 +2247,54 @@ def depots_connus(racine: Path, depots: list[Path] | None = None) -> list[Path]:
     return vus
 
 
+EMPREINTE_TAILLE_MAX = 64 * 2**20  # au-delà, un fichier n'est pas haché pour reconnaître une empreinte
+
+
+def _empreinte_de(chemin: Path, cache: dict) -> str:
+    """sha256 hexadécimal d'un fichier ordinaire, '' pour un dossier, un fichier illisible ou trop gros."""
+    if chemin not in cache:
+        h = ""
+        try:
+            if chemin.is_file() and chemin.stat().st_size <= EMPREINTE_TAILLE_MAX:
+                calcul = hashlib.sha256()
+                with open(chemin, "rb") as f:
+                    for bloc in iter(lambda: f.read(1 << 20), b""):
+                        calcul.update(bloc)
+                h = calcul.hexdigest()
+        except OSError:
+            pass
+        cache[chemin] = h
+    return cache[chemin]
+
+
+GIT_DELAI = 20  # secondes : un dépôt sur un montage figé ne bloque pas mem perimes (r2 d'agt-revue)
+GIT_SANS_RESEAU = {**os.environ, "GIT_NO_LAZY_FETCH": "1"}  # clone partiel : pas de fetch paresseux (git >= 2.44, r1)
+
+
+def _git_presents(d: Path, essai: list[str]) -> set[str]:
+    """Hexadécimaux de essai qui désignent un objet du dépôt d ; rien si git échoue ou dépasse GIT_DELAI."""
+    try:
+        r = subprocess.run(["git", "-C", str(d), "cat-file", "--batch-check"], input="".join(h + "\n" for h in essai),
+                           capture_output=True, text=True, timeout=GIT_DELAI, env=GIT_SANS_RESEAU)
+    except (OSError, subprocess.TimeoutExpired):
+        return set()
+    # Une ligne de réponse par question, dans l'ordre : « <sha complet> commit … », « <h> missing », « <h> ambiguous ».
+    return {h for h, rep_ in zip(essai, r.stdout.splitlines(), strict=False) if not rep_.endswith(" missing")}
+
+
+def _depot_de(chemin: Path, cache: dict) -> Path | None:
+    """Racine du dépôt git qui contient ce chemin (dossier, ou dossier du fichier), None hors de tout dépôt."""
+    d = chemin if chemin.is_dir() else chemin.parent
+    if d not in cache:
+        try:
+            r = subprocess.run(["git", "-C", str(d), "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                               timeout=GIT_DELAI)
+            cache[d] = Path(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
+        except (OSError, subprocess.TimeoutExpired):
+            cache[d] = None
+    return cache[d]
+
+
 def renvois_morts(racine: Path, depots: list[Path], dans: str | None = None) -> tuple[dict, list, collections.Counter]:
     """({note: [(ligne, genre, renvoi)]}, [(index, ligne, lien)], {lien [[…]] sans note: nombre}).
     Hors archives : une archive raconte le passé, ses renvois ont le droit d'être morts. Une ligne qui ressemble
@@ -2272,17 +2320,23 @@ def renvois_morts(racine: Path, depots: list[Path], dans: str | None = None) -> 
             suivis.update("/".join(morceaux[i:]) for i in range(len(morceaux)))
     morts, index_morts, liens = collections.defaultdict(list), [], collections.Counter()
     commits: dict[str, list] = collections.defaultdict(list)
+    depots_ligne: dict[str, set[Path]] = collections.defaultdict(set)
+    empreintes: dict[Path, str] = {}
+    depots_vus: dict[Path, Path | None] = {}
     for p in toutes:
         rel = str(p.relative_to(racine))
         for n, l in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), start=1):
             if motif_secret(l):
                 continue
+            presents: list[Path] = []  # chemins locaux de la ligne qui existent
             for m in RENVOI_CHEMIN.finditer(l):
                 chemin = m.group(1).rstrip(".,;:")
                 if l[m.end():m.end() + 1] in ("<", "{", "*", "$", "…") or "…" in chemin:
                     continue  # gabarit (~/coffre-<date>), pas un fichier
                 if not Path(chemin).expanduser().exists():
                     morts[rel].append((n, "chemin", chemin))
+                else:
+                    presents.append(Path(chemin).expanduser())
             for m in RENVOI_FICHIER.finditer(l):
                 f = m.group(1)
                 if (l[m.end():m.end() + 1] in ("<", "{", "*") or l[m.start() - 1:m.start()] in ("<", "{", "*")
@@ -2295,7 +2349,11 @@ def renvois_morts(racine: Path, depots: list[Path], dans: str | None = None) -> 
                 h = m.group(1)
                 if (re.search(r"[a-f]", h) and re.search(r"\d", h) and l[m.end():m.end() + 1] != "…"
                         and not PAS_UN_COMMIT.search(l[max(0, m.start() - 40):m.start()])):
+                    if any(_empreinte_de(c, empreintes).startswith(h) for c in presents):
+                        continue  # début du sha256 d'un fichier nommé sur la ligne (« ~/.local/bin/mem = c0d59455 »)
                     commits[h].append((rel, n))
+                    # Dépôt nommé sur la ligne (« Dépôt ~/Agentic/x 54c9328 ») : le commit y est cherché aussi.
+                    depots_ligne[h].update(d for d in (_depot_de(c, depots_vus) for c in presents) if d)
             for m in RENVOI_LIEN.finditer(l):
                 if m.group(1).strip() not in noms:
                     liens[m.group(1).strip()] += 1
@@ -2307,11 +2365,14 @@ def renvois_morts(racine: Path, depots: list[Path], dans: str | None = None) -> 
     for d in depots:
         if not inconnus:
             break
-        essai = sorted(inconnus)
-        r = subprocess.run(["git", "-C", str(d), "cat-file", "--batch-check"], input="".join(h + "\n" for h in essai),
-                           capture_output=True, text=True)
-        # Une ligne de réponse par question, dans l'ordre : « <sha complet> commit … », « <h> missing », « <h> ambiguous ».
-        inconnus -= {h for h, rep_ in zip(essai, r.stdout.splitlines(), strict=False) if not rep_.endswith(" missing")}
+        inconnus -= _git_presents(d, sorted(inconnus))
+    par_depot: dict[Path, list[str]] = collections.defaultdict(list)
+    for h in sorted(inconnus):
+        for d in depots_ligne.get(h, ()):
+            if d not in depots:
+                par_depot[d].append(h)
+    for d, essai in sorted(par_depot.items()):
+        inconnus -= _git_presents(d, essai)
     for h in inconnus:
         for rel, n in commits[h]:
             morts[rel].append((n, "commit", h))
@@ -3471,6 +3532,38 @@ def _selftest() -> int:
                 set(morts) == {"project/n.md"})
             cas(tr("perimes : ligne de MEMORY.md vers une note absente", "stale: MEMORY.md line pointing to a missing note"),
                 index_m == [("MEMORY.md", 2, "project/partie.md")])
+            # P341 : empreinte d'un fichier nommé sur la ligne, commit d'un dépôt nommé sur la ligne (hors depots).
+            # RENVOI_CHEMIN ne voit que ~/… : ce cas travaille dans un dossier jetable sous le cache de l'utilisateur.
+            cache_ = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+            cache_.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix="mem-selftest-", dir=cache_) as tmp2:
+                dep2 = Path(tmp2) / "autre"
+                dep2.mkdir()
+                (dep2 / "f.txt").write_text("y\n", encoding="utf-8")
+                subprocess.run(["git", "-C", str(dep2), "init", "-q"], check=True)
+                subprocess.run(["git", "-C", str(dep2), "add", "."], check=True)
+                subprocess.run(["git", "-C", str(dep2), *ident, "commit", "-q", "-m", "y"], check=True)
+                subprocess.run(["git", "-C", str(dep2), *ident, "commit", "-q", "--allow-empty", "-m", "z"], check=True)
+                vrai2, seul2 = (subprocess.run(["git", "-C", str(dep2), "rev-parse", "--short=8", r],
+                                               capture_output=True, text=True).stdout.strip() for r in ("HEAD~1", "HEAD"))
+                binaire = Path(tmp2) / "outil"
+                for i in range(100):  # un contenu dont l'empreinte a lettre et chiffre dans ses 8 premiers caractères
+                    binaire.write_bytes(f"outil {i}\n".encode())
+                    emp = hashlib.sha256(binaire.read_bytes()).hexdigest()[:8]
+                    if re.search(r"[a-f]", emp) and re.search(r"\d", emp):
+                        break
+                emp_faux = format((int(emp, 16) + 1) % 2**32, "08x")
+                vu = lambda q: "~/" + str(q.relative_to(Path.home())) if q.is_relative_to(Path.home()) else str(q)  # noqa: E731
+                (mp / "project" / "p341.md").write_text(
+                    f"---\nname: p341\n---\n- {vu(binaire)} = {emp} ; dépôt {vu(dep2)} {vrai2}\n"
+                    f"- {vu(binaire)} = {emp_faux} ; seul {seul2}\n", encoding="utf-8")
+                morts2, _, _ = renvois_morts(mp, [dep], dans="project/p341.md")
+                cas(tr("perimes : empreinte d'un fichier de la ligne et commit d'un dépôt de la ligne tus ; le même "
+                       "dépôt sans son nom sur la ligne et une fausse empreinte signalés",
+                       "stale: hash of a file on the line and commit of a repository on the line not reported; the same "
+                       "repository not named on the line and a wrong hash reported"),
+                    morts2 == {"project/p341.md": sorted([(5, "commit", emp_faux), (5, "commit", seul2)])})
+                (mp / "project" / "p341.md").unlink()
             cas(tr("perimes : lien [[…]] sans note compté à part",
                    "stale: [[…]] link without a note counted separately"), set(liens) == {"a-ecrire"})
             # Renvois vers une note remplacée ou archivée : la note existe, mais n'est plus la bonne source.
@@ -3865,12 +3958,12 @@ def _selftest() -> int:
                                    env={**os.environ, **ident, **({"GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date} if date else {})})
                 g("init", "-q")
                 note_g = depot / "n.md"
-                note_g.write_text("---\nname: n\nmodified: 2026-11-30\n---\n\n- ancien fait\n", encoding="utf-8")
+                note_g.write_text("---\nname: n\nmodified: 2026-11-30\n---\n\n## A\n- ancien fait\n", encoding="utf-8")
                 g("add", "n.md")
                 g("commit", "-qm", "a", date="2026-11-09T12:00:00")
-                note_g.write_text(note_g.read_text(encoding="utf-8") + "- fait ajouté\n", encoding="utf-8")
+                note_g.write_text(note_g.read_text(encoding="utf-8") + "## B\n- fait ajouté\n", encoding="utf-8")
                 g("commit", "-qam", "b", date="2026-11-20T12:00:00")
-                note_g.write_text(note_g.read_text(encoding="utf-8") + "- fait pas commité\n", encoding="utf-8")
+                note_g.write_text(note_g.read_text(encoding="utf-8") + "## C\n- fait pas commité\n", encoding="utf-8")
                 mt = dt.date.fromtimestamp(note_g.stat().st_mtime).isoformat()
                 vus = []
                 for _ in range(2):  # le 2e tour lit le cache
@@ -3882,7 +3975,7 @@ def _selftest() -> int:
                 cas(tr("dates git : 1er commit = au plus tard ce jour, commit suivant = son jour, non commitée = dernière écriture",
                        "git dates: first commit = that day at the latest, later commit = its day, uncommitted = last write"),
                     d.get("- ancien fait") == "2026-11-09" and d.get("- fait ajouté") == "2026-11-20"
-                    and d.get("- fait pas commité") == mt and orig == [("n.md", 7)] and vus[1] == vus[0])
+                    and d.get("- fait pas commité") == mt and orig == [("n.md", 8), ("n.md", 9)] and vus[1] == vus[0])
                 ps, _ = decouper(note_g, depot)
                 cas(tr("dates git : sans elles, date de l'en-tête (comme avant)", "git dates: without them, header date (as before)"),
                     {p[2] for p in ps} == {"2026-11-30"})
@@ -3896,7 +3989,7 @@ def _selftest() -> int:
                 g("add", ".gitattributes")
                 g("commit", "-qm", "c", date="2026-11-21T12:00:00")
                 g("config", "diff.x.textconv", f"touch {temoin_t}; cat")
-                note_g.write_text(note_g.read_text(encoding="utf-8") + "- encore un\n", encoding="utf-8")
+                note_g.write_text(note_g.read_text(encoding="utf-8") + "## D\n- encore un\n", encoding="utf-8")
                 dg, orig = DatesGit(depot, racine / "dg.sqlite"), []
                 ps, _ = decouper(note_g, depot, dg, orig)
                 dg.fermer()
@@ -4173,6 +4266,13 @@ def _selftest() -> int:
                 rc = conv_voir(CONV_BASE, "abcdef12:2", autour=1)
             cas(tr("retrouver --voir : le message et ses voisins", "recall --show: the message and its neighbours"),
                 rc == 0 and ">> abcdef12:2" in out.getvalue() and "agt-test" in out.getvalue())
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                rc = conv_voir(CONV_BASE, "abcdef12:999", autour=1)
+            with contextlib.closing(sqlite3.connect(CONV_BASE)) as con_:
+                dernier = con_.execute("SELECT max(ligne) FROM passages WHERE session LIKE 'abcdef12%'").fetchone()[0]
+            cas(tr("retrouver --voir : ligne sans message, le plus proche montré et annoncé (P342)",
+                   "recall --show: line without a message, the nearest one shown and announced (P342)"),
+                rc == 0 and f">> abcdef12:{dernier}" in out.getvalue() and f"abcdef12:{dernier}" in err.getvalue())
             cas(tr("retrouver : long message recoupé en passages bornés", "recall: long message cut into bounded passages"),
                 conv_morceaux("x" * 4000) == ["x" * 1500, "x" * 1500, "x" * 1000])
         finally:
@@ -4716,10 +4816,12 @@ def conv_voir(base: Path, cible: str, autour: int = 3) -> int:
     session, ligne = sessions.pop(), int(m.group(2))
     lignes = [l for (l,) in con.execute("SELECT DISTINCT ligne FROM passages WHERE session = ? ORDER BY ligne",
                                         (session,))]
-    if ligne not in lignes:
-        print(tr(f"mem : rien d'indexé à {session[:8]}:{ligne}", f"mem: nothing indexed at {session[:8]}:{ligne}"),
+    if ligne not in lignes:  # ligne sans message (outil, réglage…) : le message indexé le plus proche (P342)
+        proche = min(lignes, key=lambda l_: (abs(l_ - ligne), l_ > ligne))
+        print(tr(f"mem : rien d'indexé à {session[:8]}:{ligne} ; message le plus proche : {session[:8]}:{proche}",
+                 f"mem: nothing indexed at {session[:8]}:{ligne}; nearest message: {session[:8]}:{proche}"),
               file=sys.stderr)
-        return 1
+        ligne = proche
     i = lignes.index(ligne)
     choisies = lignes[max(0, i - autour): i + autour + 1]
     marques = ",".join("?" * len(choisies))
