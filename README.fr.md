@@ -534,6 +534,15 @@ retirée, et `mem etat` la compte. Ce masquage repose sur des formes reconnaissa
 minuscules dans une phrase (« le mot de passe est hunter ») ne se distingue pas de « le mot de passe
 est requis » et reste visible. Le plus sûr reste de ne jamais écrire de secret dans la mémoire.
 
+Les valeurs affectées en Python sont masquées aussi, avec un type ou un préfixe, jusqu'au guillemet fermant :
+`api_key: str = "…"`, `password = b"…"`. Les versions d'avant le 31 décembre 2026 les laissaient passer.
+
+**Si vous mettez à jour une de ces versions :** vos notes et vos documents convertis sont filtrés de nouveau à la
+prochaine recherche, mais la base de `mem retrouver` garde telles quelles les lignes qu'elle contient déjà. Pour
+les filtrer de nouveau, effacez `~/.local/share/mem/conversations.db` (et ses fichiers `-wal` et `-shm`), puis
+lancez `mem retrouver`. Les conversations dont la transcription n'est plus sur le disque manqueront dans la
+nouvelle base.
+
 ## Réglages
 
 | Variable | Rôle |
@@ -546,6 +555,7 @@ est requis » et reste visible. Le plus sûr reste de ne jamais écrire de secre
 | `MEM_DATES_GIT=0` | dater les passages sans date par la dernière écriture de la note, au lieu du commit git qui a écrit leur ligne la plus récente |
 | `MEM_POIDS_PERIODE` | poids du classement « dans la période » quand la question contient une date (1.5) |
 | `MEM_DB` | base de l'index (sinon `~/.local/share/mem/<projet>.db`, 0600) |
+| `MEM_INDEX=existant` | chercher dans l'index tel qu'il est, sans le mettre à jour même si une note a changé (pour un hook qui a peu de temps) ; si cette mémoire n'a pas encore d'index, il est construit |
 | `MEM_SENS=0` | sans recherche par le sens |
 | `MEM_SENS_URL` | adresse d'Ollama (`http://127.0.0.1:11434/api/embed`) |
 | `MEM_SENS_GARDER=0` | laisser Ollama décharger bge-m3 au bout de 5 minutes |
@@ -582,7 +592,12 @@ Conventions reconnues : l'en-tête YAML des notes Claude Code (`name`, `descript
 les dates en tête d'entrée (`- 08/11 …`, `## 2026-11-08`), et les notes de reprise (« POINT DE
 REPRISE ») traitées comme un journal : leurs vieux passages passent derrière les règles, sauf si la
 question demande le « dernier » état. Une note posée à la racine de la mémoire sans `type:` est
-traitée comme un index et reste hors de la recherche par défaut ; `mem etat` la signale.
+traitée comme un index et reste hors de la recherche par défaut ; `mem etat` la signale, et `mem chercher` aussi
+quand il ne trouve rien. `mem bench` rend le code 3 si une question attend une telle note, car le score est alors
+faux, et le code 2 si une note attendue n'existe pas.
+
+Les paroles d'une vidéo gardées dans une note, une phrase minutée par ligne (`> 12:34 texte`), sont découpées en
+passages d'environ 1 200 caractères, toujours au début d'une ligne minutée.
 
 ## Contenu du dépôt
 

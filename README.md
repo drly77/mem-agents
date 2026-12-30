@@ -517,6 +517,14 @@ and `mem status` counts it. This masking relies on recognizable patterns and **l
 sentence ("the password is hunter") cannot be told apart from "the password is required" and stays
 visible. The safest thing is still to never write a secret into agent memory.
 
+Values assigned in Python are masked too, with a type or a prefix, up to the closing quote:
+`api_key: str = "…"`, `password = b"…"`. Versions before December 31, 2026 let these through.
+
+**If you update from one of those versions:** your notes and converted documents are filtered again on the next
+search, but the `mem recall` database keeps the lines it already holds as they are. To filter them again, delete
+`~/.local/share/mem/conversations.db` (and its `-wal` and `-shm` files), then run `mem recall`. Conversations
+whose transcripts are no longer on disk will be missing from the new database.
+
 ## Settings
 
 | Variable | Purpose |
@@ -529,6 +537,7 @@ visible. The safest thing is still to never write a secret into agent memory.
 | `MEM_DATES_GIT=0` | date undated passages by the note's last write instead of the git commit that wrote their latest line |
 | `MEM_POIDS_PERIODE` | weight of the « within the period » ranking when the question contains a date (1.5) |
 | `MEM_DB` | index database (default `~/.local/share/mem/<project>.db`, mode 0600) |
+| `MEM_INDEX=existant` | search the index as it is, without updating it even if a note has changed (for a hook that has little time); if this memory has no index yet, it is built |
 | `MEM_SENS=0` | no search by meaning |
 | `MEM_SENS_URL` | Ollama endpoint (`http://127.0.0.1:11434/api/embed`) |
 | `MEM_SENS_GARDER=0` | let Ollama unload bge-m3 after 5 minutes |
@@ -566,7 +575,12 @@ Recognized conventions: the YAML front matter of Claude Code notes (`name`, `des
 `metadata.type`), dates at the start of an entry (`- 08/11 …`, `## 2026-11-08`), and handover notes
 ("POINT DE REPRISE") treated as a log: their old passages rank below rules, unless the question asks
 for the "latest" (« dernier ») state. A note at the root of the memory folder without `type:` is
-treated as an index and left out of default searches; `mem status` lists it.
+treated as an index and left out of default searches; `mem status` lists it, and `mem search` mentions it
+when it finds nothing. `mem bench` exits with code 3 if a question expects such a note, since the score is then
+wrong, and with code 2 if an expected note does not exist.
+
+A video transcript kept in a note, with one timed sentence per line (`> 12:34 text`), is cut into passages of
+about 1,200 characters, always at the start of a timed line.
 
 ## Repository contents
 

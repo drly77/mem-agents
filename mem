@@ -44,6 +44,7 @@ Reclassement : les 10 premiers passages sont renotés par un petit modèle local
 sauf ancienne méthode reclasser.mjs dans ~/.local/share/mem/reclasseur, ~9 s ; au lieu de 0,3 s) ;
 --vite ou MEM_RECLASSER=0 s'en passent (aussi pour mem bench).
 S'il échoue, mem le dit sur la sortie d'erreur et rend son classement par mots et sens.
+MEM_INDEX=existant : cherche dans l'index en place sans le refaire, même si une note a changé (rappel automatique).
 Dates : une question qui nomme une date ou une période (« le 12/11 », « le 3 octobre », « en octobre »,
 « fin octobre », « entre le 10/11 et le 15/11 », « hier », « la semaine dernière », « avant le 20/11 »)
 fait remonter les passages écrits pendant cette période, archives comprises, sans écarter les autres ;
@@ -68,6 +69,7 @@ from __future__ import annotations
 import argparse
 import ast
 import collections
+import contextlib
 import datetime as dt
 import fcntl
 import hashlib
@@ -106,6 +108,11 @@ TAILLE_MAX = 1500  # au-delà, un passage est recoupé à la ligne vide suivante
 # Puces voisines d'une note regroupées jusqu'à cette taille (sauts de ligne non comptés) ; une puce datée ouvre
 # toujours un passage (sa date reste la sienne). Mesuré le 02/12 sur trois bancs : MRR 0,784 → 0,815 (200 v2), 0,797 → 0,853 (50), 0,739 → 0,769 (200 coord).
 NOTES_REGROUPE = 1500
+# Paroles d'une vidéo (note du lecteur YouTube : « > 12:34 phrase ») : recoupées à une phrase, vers cette taille. D'un seul
+# tenant, le sens n'en voyait que le début. Mesuré le 28/12, 104 phrases de 13 vidéos : MRR 0,488 → 0,722 ; 120 témoins
+# hors vidéos : top 5 inchangé (103). 700 et 2000 essayés : 700 double presque les passages, 2000 retrouve moins.
+PAROLES_MAX = 1200
+MINUTE = re.compile(r"> (?:\d+:)?\d{1,2}:\d\d ")
 PAR_FICHIER = 2  # au plus deux passages d'un même fichier dans les résultats
 
 # Une ligne qui correspond à l'un de ces motifs n'est jamais indexée.
@@ -127,7 +134,22 @@ RETIRER = {"clé privée", "corps de clé"}  # ligne entière retirée ; ailleur
 # Étiquette explicite d'un secret ; « auth_token », « db_password » comptent aussi (préfixe en _), « token_count » non.
 LABEL_SECRET = (r"(?<![A-Za-z0-9])(?:[A-Za-z0-9]+_)*(password|passwd|passphrase|secret(?:[_ -]?key)?|token|jeton"
                 r"|api[_ -]?key|cl[eé][_ -]?(?:api|secr[eè]te|priv[eé]e)|mot[_ -]?de[_ -]?passe|motdepasse|mdp)\b")
+# Une valeur Python : « api_key: str = "…" », « password = b"…" », « token: str = ("…") ». Le type, ou le préfixe de la
+# chaîne, cachait la valeur aux règles d'étiquette. Entre guillemets seulement, et jusqu'au guillemet fermant (une phrase
+# de passe a des espaces) ; f"{…}" est un renvoi, pas une valeur.
+_ANNOTATION = r"\s{0,8}:\s{0,8}(?:\[masqué\]|[A-Za-z_][\w.]*)(?:\[[\w., |\[\]]{0,60}\])?(?:\s{0,8}\|\s{0,8}[A-Za-z_][\w.]*){0,3}"
+_CHAINE = (r"(?P<v>(?:\"\"\"|\'\'\'|[\"'])(?![$~/.<({\[]|test[\"'])[^\s\"'<>…]{4,}(?:[^\"'\n]{0,200}[\"'])?)")
+_AFFECTE = r"\s{0,8}(?:\(\s{0,8})?[bBrRuUfF]"
+VALEUR_ANNOTEE = _ANNOTATION + r"\s{0,8}=" + _AFFECTE + r"{0,2}" + _CHAINE
+VALEUR_PREFIXEE = r"[\"']?\s{0,8}[:=]" + _AFFECTE + r"{1,2}" + _CHAINE
+VALEUR_ENTIERE = r"[\"']?\s{0,8}[:=]" + _AFFECTE + r"{0,2}" + _CHAINE  # étiquette explicite : sans préfixe aussi
 SECRETS = [
+    # En premier : la règle d'étiquette masquerait le type (« token: [masqué] = "…" ») et laisserait la valeur.
+    *[("mot de passe", re.compile(LABEL_SECRET[:-2] + r"(?:_?v?\d{1,3})?" + forme, re.I))
+      for forme in (VALEUR_ANNOTEE, VALEUR_ENTIERE)],
+    *[("variable secrète", re.compile(
+        r"\b[A-Za-z0-9_]*(KEY|TOKEN|SECRET|PASSWORD|PASSWD|_PASS|cle_api)(?:_?V?\d{1,3})?" + forme))
+      for forme in (VALEUR_ANNOTEE, VALEUR_PREFIXEE)],
     ("clé privée", re.compile(r"PrivateKey\s*=|-----BEGIN [A-Z0-9 _-]*PRIVATE KEY", re.I)),
     ("jeton", re.compile(
         r"\b(sk-[A-Za-z0-9_-]{20,}|sk_(?:live|test|or)_[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}"
@@ -337,6 +359,12 @@ def dossier_par_defaut() -> Path | None:
 def _donnees(dossier: Path, suffixe: str) -> Path:
     nom = dossier.parent.name if dossier.name == "memory" else dossier.name
     return Path.home() / ".local" / "share" / "mem" / f"{nom.strip('-') or 'racine'}{suffixe}"
+
+
+def uri_lecture(chemin: Path) -> str:
+    """Adresse SQLite d'une base ouverte en lecture seule. as_uri() échappe « # », « ? » et « % », que
+    f"file:{chemin}?mode=ro" lisait comme une ancre, des paramètres ou un échappement : base introuvable."""
+    return Path(chemin).expanduser().resolve().as_uri() + "?mode=ro"
 
 
 def base_par_defaut(dossier: Path) -> Path:
@@ -656,7 +684,8 @@ def decouper(chemin: Path, racine: Path, dates_git: DatesGit | None = None, orig
         puce = l.startswith("- ")
         if puce and courant and not courant[0].startswith("#"):  # puce voisine : rejoint le passage en cours
             puce = sum(map(len, courant)) + len(l) > NOTES_REGROUPE or date_du_passage(l, reference) is not None
-        nouveau = l.startswith("#") or puce or (l.strip() == "" and sum(map(len, courant)) > TAILLE_MAX)
+        nouveau = l.startswith("#") or puce or (l.strip() == "" and sum(map(len, courant)) > TAILLE_MAX) \
+            or (MINUTE.match(l) is not None and sum(map(len, courant)) + len(l) > PAROLES_MAX)
         if nouveau and courant:
             clore()
             courant = []
@@ -813,7 +842,7 @@ DOC_DELAI = 300  # secondes par document
 DOC_REESSAI = 86400  # secondes : un échec de conversion est retenté au plus une fois par jour
 DOC_TEXTE_MAX = 10_000_000  # caractères de Markdown gardés par document : au-delà, tronqué (et signalé)
 DOC_GARDE = 30 * 86400  # secondes : une conversion qu'aucun index n'a servie depuis 30 jours sort du cache
-DOC_CACHE_VERSION = 2  # PRAGMA user_version du cache : une autre valeur (ancien schéma, texte non filtré) le vide
+DOC_CACHE_VERSION = 3  # PRAGMA user_version du cache : une autre valeur (ancien schéma, texte filtré par d'anciennes règles) le vide
 
 
 def convertisseur() -> str | None:
@@ -1077,16 +1106,36 @@ def empreinte(racine: Path) -> str:
     return h.hexdigest()
 
 
-def empreinte_de_la_base(base: Path) -> str | None:
+def info_de_la_base(base: Path, cle: str) -> str | None:
     try:
-        con = sqlite3.connect(f"file:{base}?mode=ro", uri=True)
+        con = sqlite3.connect(uri_lecture(base), uri=True)
         try:
-            row = con.execute("SELECT valeur FROM info WHERE cle = 'empreinte'").fetchone()
+            row = con.execute("SELECT valeur FROM info WHERE cle = ?", (cle,)).fetchone()
         finally:
             con.close()
         return row[0] if row else None
     except sqlite3.Error:
         return None
+
+
+def empreinte_de_la_base(base: Path) -> str | None:
+    return info_de_la_base(base, "empreinte")
+
+
+def de_ce_dossier(racine: Path, base: Path) -> bool:
+    """Deux dossiers de même nom partagent une base : son index n'est peut-être pas celui de cette mémoire."""
+    r = info_de_la_base(base, "racine")
+    return bool(r) and Path(r).resolve() == racine.resolve()
+
+
+def effacer_abandonnes(base: Path) -> None:
+    """Index temporaires laissés par un mem tué en pleine réfection. À appeler sous le verrou de cette base : lui seul en
+    crée, donc aucun n'est en cours. Le nom exact de mkstemp : jamais ceux d'une autre base (X.code.… à côté de X.…)."""
+    motif = re.compile(re.escape(base.stem) + r"\.[a-z0-9_]{8}\.tmp(-journal|-wal|-shm)?")
+    with contextlib.suppress(OSError):  # un simple ménage ne fait jamais échouer l'index
+        for f in list(base.parent.iterdir()):
+            if motif.fullmatch(f.name) and f.is_file():
+                f.unlink()
 
 
 def indexer(racine: Path, base: Path, si_perime: bool = False) -> tuple[int, int]:
@@ -1099,6 +1148,7 @@ def indexer(racine: Path, base: Path, si_perime: bool = False) -> tuple[int, int
             print(tr("mem : index en cours de réfection par un autre agent, attente…",
                      "mem: index being rebuilt by another agent, waiting…"), file=sys.stderr, flush=True)
             fcntl.flock(verrou, fcntl.LOCK_EX)
+        effacer_abandonnes(base)
         if si_perime and empreinte_de_la_base(base) == empreinte(racine):
             return 0, 0  # refait entre-temps par un autre agent
         fd, tmp = tempfile.mkstemp(dir=base.parent, prefix=base.stem + ".", suffix=".tmp")
@@ -1162,7 +1212,7 @@ def indexer(racine: Path, base: Path, si_perime: bool = False) -> tuple[int, int
             if not MODE_CODE:  # « remplace: a, b » : (note qui remplace, note remplacée), chemins relatifs
                 con.executemany("INSERT INTO remplacements VALUES (?, ?)", resoudre_remplace(racine))
             calculer_sens(con, base)
-            con.executemany("INSERT INTO info VALUES (?, ?)", [("racine", str(racine)), ("empreinte", emp)])
+            con.executemany("INSERT INTO info VALUES (?, ?)", [("racine", str(racine.resolve())), ("empreinte", emp)])
             con.commit()
             nb_refus = con.execute("SELECT count(*) FROM refus").fetchone()[0]
             con.close()
@@ -1175,7 +1225,11 @@ def indexer(racine: Path, base: Path, si_perime: bool = False) -> tuple[int, int
 
 
 def assurer_index(racine: Path, base: Path) -> None:
-    """Index à jour avant de lire ; si un autre agent est en train de le refaire, on l'attend."""
+    """Index à jour avant de lire ; si un autre agent est en train de le refaire, on l'attend.
+    MEM_INDEX=existant (rappel automatique, arrêté au bout de 5 s) : l'index en place sert tel quel, même en retard,
+    s'il est bien celui de cette mémoire."""
+    if os.environ.get("MEM_INDEX") == "existant" and de_ce_dossier(racine, base):
+        return
     if empreinte_de_la_base(base) != empreinte(racine):
         indexer(racine, base, si_perime=True)
 
@@ -1452,7 +1506,7 @@ def chercher(racine: Path, base: Path, mots: str, n=5, type_=None, depuis=None, 
         archives = True
     termes = termes_de(mots)
     recent = not MODE_CODE and any(t in RECENT for t in re.findall(r"\w+", mots.lower()))
-    con = sqlite3.connect(f"file:{base}?mode=ro", uri=True)
+    con = sqlite3.connect(uri_lecture(base), uri=True)
     aujourd_hui = dt.date.today()
 
     def lancer(operateur: str, avec_archives: bool):
@@ -1577,7 +1631,7 @@ def apres_remplacements(base: Path, resultats: list) -> list:
     """Une note remplacée (« remplace: » d'une autre note) passe derrière : rang × FACTEUR_REMPLACEE, et toujours
     après la note qui la remplace si celle-ci est dans la liste ; son titre dit par quelle note."""
     try:
-        con = sqlite3.connect(f"file:{base}?mode=ro", uri=True)
+        con = sqlite3.connect(uri_lecture(base), uri=True)
         try:
             paires = con.execute("SELECT nouvelle, ancienne FROM remplacements").fetchall()
         finally:
@@ -1755,7 +1809,7 @@ def proches(con, base: Path, question: str, archives, type_, depuis, auteur, jou
     except ImportError:
         return []
 
-    con.execute("ATTACH DATABASE ? AS c", (f"file:{base_sens(base)}?mode=ro",))
+    con.execute("ATTACH DATABASE ? AS c", (uri_lecture(base_sens(base)),))
     sql = ("SELECT p.fichier, p.ligne, p.date, p.type, p.titre, p.texte, c.v.v FROM passages p "
            "JOIN sens s ON s.rowid = p.rowid JOIN c.v ON c.v.h = s.h WHERE 1")
     args: list = []
@@ -1812,6 +1866,34 @@ def lignes_a_montrer(texte: str, question: str) -> list[str]:
     return sortie + (["…"] if choisies[-1] < len(lignes) - 1 else [])
 
 
+def notes_sans_type(base: Path) -> list[str]:
+    """Notes à la racine sans « type: », classées index et donc hors de la recherche par défaut ; MEMORY.md, index
+    voulu, mis à part. Base absente ou illisible : liste vide, l'avis n'est qu'une aide."""
+    try:
+        con = sqlite3.connect(uri_lecture(base), uri=True)
+        try:
+            return [f for (f,) in con.execute("SELECT DISTINCT fichier FROM passages WHERE type = 'index' "
+                                              "AND fichier != 'MEMORY.md' ORDER BY fichier")]
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return []
+
+
+def avis_sans_type(base: Path) -> None:
+    """Sur stderr : un dossier plat sans « type: » ne donne sinon qu'un « aucun résultat » muet."""
+    caches = notes_sans_type(base)
+    if not caches:
+        return
+    n = len(caches)
+    exemples = ", ".join(caches[:3]) + (", …" if n > 3 else "")
+    print(tr(f"mem : {n} note{'s' if n > 1 else ''} à la racine sans « type: » ({exemples}) : "
+             f"classée{'s' if n > 1 else ''} index, hors de la recherche par défaut ; ajouter « type: » à l'en-tête "
+             "(ou chercher avec --type index)",
+             f"mem: {n} root note{'s' if n > 1 else ''} without \"type:\" ({exemples}): filed as index, left out of "
+             "default searches; add \"type:\" to the header (or search with --type index)"), file=sys.stderr)
+
+
 def afficher(resultats, question: str = ""):
     if not resultats:
         print(tr("aucun résultat", "no results"))
@@ -1837,7 +1919,7 @@ def voir(racine: Path, base: Path, cible: str) -> int:
         raise SystemExit(tr("mem : usage : mem voir <fichier>:<ligne>  (ex. project/note.md:12)",
                               "mem: usage: mem show <file>:<line>  (e.g. project/note.md:12)"))
     assurer_index(racine, base)
-    con = sqlite3.connect(f"file:{base}?mode=ro", uri=True)
+    con = sqlite3.connect(uri_lecture(base), uri=True)
     row = con.execute(
         "SELECT texte, type FROM passages WHERE fichier = ? AND ligne <= ? ORDER BY ligne DESC LIMIT 1",
         (fichier, int(ligne)),
@@ -1908,7 +1990,7 @@ def ajouter(racine: Path, type_: str, titre: str, texte: str, base: Path | None 
 
 def etat(racine: Path, base: Path):
     assurer_index(racine, base)
-    con = sqlite3.connect(f"file:{base}?mode=ro", uri=True)
+    con = sqlite3.connect(uri_lecture(base), uri=True)
     print(tr(f"dossier : {racine}\nbase : {base}", f"folder: {racine}\ndatabase: {base}"))
     total = con.execute("SELECT count(*) FROM passages").fetchone()[0]
     print(tr(f"notes : {len(notes(racine))}  passages : {total}", f"notes: {len(notes(racine))}  passages: {total}"))
@@ -1925,7 +2007,7 @@ def etat(racine: Path, base: Path):
                  f"  meaning incomplete ({total - avec} without a vector): {raison_sens()}; then \"mem index\""))
     for type_, nb in con.execute("SELECT type, count(*) FROM passages GROUP BY type ORDER BY 2 DESC"):
         print(tr(f"  {type_} : {nb}", f"  {type_}: {nb}"))
-    caches = [f for (f,) in con.execute("SELECT DISTINCT fichier FROM passages WHERE type = 'index' AND fichier != 'MEMORY.md'")]
+    caches = notes_sans_type(base)
     if caches:
         print(tr(f"notes racines sans type (classées index, hors recherche par défaut ; ajouter « type: » ou --type index) : "
                  f"{', '.join(caches)}",
@@ -2059,7 +2141,7 @@ def meilleurs_par_note(fichiers: list[str], m, q, seuil: float, n: int = 3) -> l
 
 def passages_compares(con, base: Path) -> list:
     """Passages qu'on compare pour les doublons : hors archives et MEMORY.md, assez longs, avec vecteur."""
-    con.execute("ATTACH DATABASE ? AS c", (f"file:{base_sens(base)}?mode=ro",))
+    con.execute("ATTACH DATABASE ? AS c", (uri_lecture(base_sens(base)),))
     return [r for r in con.execute(
         "SELECT p.fichier, p.ligne, p.texte, c.v.v, p.date FROM passages p JOIN sens s ON s.rowid = p.rowid "
         "JOIN c.v ON c.v.h = s.h WHERE p.type NOT IN ('archive', 'index', 'document')")
@@ -2089,7 +2171,7 @@ def notes_voisines(racine: Path, base: Path, q=None, note: str | None = None,
     import numpy as np
 
     assurer_index(racine, base)
-    con = sqlite3.connect(f"file:{base}?mode=ro", uri=True)
+    con = sqlite3.connect(uri_lecture(base), uri=True)
     try:
         lignes = passages_compares(con, base)
     finally:
@@ -2132,7 +2214,7 @@ def doublons(racine: Path, base: Path, seuil: float = DOUBLONS_SEUIL, n: int = 2
         return 2
     import numpy as np
 
-    con = sqlite3.connect(f"file:{base}?mode=ro", uri=True)
+    con = sqlite3.connect(uri_lecture(base), uri=True)
     try:
         lignes = passages_compares(con, base)  # un MEMORY.md de sous-dossier est exclu aussi
         if dans:
@@ -3288,6 +3370,7 @@ def point(racine: Path, source: str, note_rel: str = POINT_NOTE, archive_rel: st
 
 def bench(racine: Path, base: Path, fichier: Path, n: int = 10) -> int:
     """Rejoue des questions de référence : rang de la première note attendue, puis top 1, top 3 et MRR.
+    Code 2 : note attendue introuvable (score valable) ; 3 : note attendue classée index, jamais renvoyée (score faussé).
     On compare des notes, pas des lignes : une note qui grandit ne casse pas le jeu de questions."""
     questions = []
     try:
@@ -3307,6 +3390,17 @@ def bench(racine: Path, base: Path, fichier: Path, n: int = 10) -> int:
     absentes = sorted({a for _, att in questions for a in att if not (racine / a).is_file()})
     for a in absentes:
         print(tr(f"note attendue introuvable : {a}", f"expected note not found: {a}"))
+    assurer_index(racine, base)
+    attendues_toutes = {a for _, att in questions for a in att}
+    cachees = sorted(attendues_toutes & set(notes_sans_type(base))) if not MODE_CODE else []
+    if cachees:  # chercher() laisse l'index de côté, ces notes ne peuvent jamais sortir
+        nb = len(cachees)  # pas « n » : c'est le nombre de résultats demandés à chercher(), plus bas
+        exemples = ", ".join(cachees[:3]) + (", …" if nb > 3 else "")
+        print(tr(f"{nb} note{'s' if nb > 1 else ''} attendue{'s' if nb > 1 else ''} à la racine sans « type: » ({exemples}) : "
+                 f"classée{'s' if nb > 1 else ''} index, la recherche ne {'les' if nb > 1 else 'la'} renvoie jamais ; "
+                 "ajouter « type: » à l'en-tête",
+                 f"{nb} expected note{'s' if nb > 1 else ''} at the root without \"type:\" ({exemples}): filed as index, "
+                 "never returned by searches; add \"type:\" to the header"))
     rangs = []
     for q, attendues in questions:
         fichiers = [r[0] for r in chercher(racine, base, q, n * PAR_FICHIER if MODE_CODE else n)]
@@ -3322,7 +3416,9 @@ def bench(racine: Path, base: Path, fichier: Path, n: int = 10) -> int:
     mrr = sum(1 / r for r in rangs if r) / nb
     print(tr(f"\n{nb} questions : top 1 {top1}/{nb}, top 3 {top3}/{nb}, MRR {mrr:.2f}",
              f"\n{nb} questions: top 1 {top1}/{nb}, top 3 {top3}/{nb}, MRR {mrr:.2f}"))
-    return 2 if absentes else 0  # 2 : jeu de questions à mettre à jour (le score, lui, est valable)
+    # 3 : notes attendues sans type, score faussé ; 2 : jeu de questions à mettre à jour,
+    # le score, lui, est valable
+    return 3 if cachees else 2 if absentes else 0
 
 
 def selftest() -> int:
@@ -4715,7 +4811,7 @@ def conv_chercher(base: Path, question: str, n: int = 5, qui=None, agent=None, d
     """(session, ligne, date, qui, agent, texte, projet, morceau) : mots et sens fusionnés (RRF),
     un seul passage par message, reclasseur de mem seulement sur demande."""
     termes = termes_de(question)
-    con = sqlite3.connect(f"file:{base}?mode=ro", uri=True)
+    con = sqlite3.connect(uri_lecture(base), uri=True)
     clause, valeurs = conv_filtres(qui, agent, depuis, jusqua, projet)
     colonnes = "p.session, p.ligne, p.date, p.qui, p.agent, p.texte, p.projet, p.morceau"
     par_mots, vus = [], set()
@@ -4806,7 +4902,7 @@ def conv_voir(base: Path, cible: str, autour: int = 3) -> int:
         print(tr("mem retrouver --voir SESSION:LIGNE (tel qu'affiché par mem retrouver)",
                  "mem recall --show SESSION:LINE (as printed by mem recall)"), file=sys.stderr)
         return 2
-    con = sqlite3.connect(f"file:{base}?mode=ro", uri=True)
+    con = sqlite3.connect(uri_lecture(base), uri=True)
     sessions = {s for (s,) in con.execute("SELECT DISTINCT session FROM passages WHERE session LIKE ?",
                                           (m.group(1) + "%",))}
     if len(sessions) != 1:
@@ -5196,8 +5292,11 @@ def main(argv=None) -> int:
         print(tr(f"(mémoire : {racine}" + (f", dans {dans}" if dans else "") + ")",
                  f"(memory: {racine}" + (f", in {dans}" if dans else "") + ")"), file=sys.stderr)
         sortie = (lambda res, d: afficher_json(res, d)) if args.json else (lambda res, d: afficher(res, args.mots))
-        sortie(chercher(racine, base, args.mots, args.n, args.type, args.depuis, args.archives, auteur,
-                        reclasse=not args.vite, dans=dans), racine)
+        res = chercher(racine, base, args.mots, args.n, args.type, args.depuis, args.archives, auteur,
+                       reclasse=not args.vite, dans=dans)
+        sortie(res, racine)
+        if not res and not args.type and not dans:
+            avis_sans_type(base)
         if args.tous:
             liste = Path.home() / ".config" / "mem" / "dossiers"
             try:
@@ -5212,8 +5311,11 @@ def main(argv=None) -> int:
                 autre = Path(autre).expanduser()
                 if autre.is_dir() and autre.resolve() != racine.resolve():
                     print(f"── {autre}", file=sys.stderr)  # stdout : les résultats seulement
-                    sortie(chercher(autre, base_par_defaut(autre), args.mots, args.n, args.type, args.depuis, args.archives,
-                                    reclasse=not args.vite, dans=dans), autre)
+                    res = chercher(autre, base_par_defaut(autre), args.mots, args.n, args.type, args.depuis,
+                                   args.archives, reclasse=not args.vite, dans=dans)
+                    sortie(res, autre)
+                    if not res and not args.type and not dans:
+                        avis_sans_type(base_par_defaut(autre))
     elif args.cmd == "voir":
         return voir(racine, base, args.cible)
     elif args.cmd == "liens":
@@ -5228,6 +5330,7 @@ def main(argv=None) -> int:
     elif args.cmd == "indexer":
         total, refus = indexer(racine, base)
         print(tr(f"{total} passages indexés, {refus} lignes refusées", f"{total} passages indexed, {refus} lines refused"))
+        avis_sans_type(base)
     elif args.cmd == "etat":
         etat(racine, base)
     elif args.cmd == "perimes":
