@@ -57,7 +57,7 @@ everything: it falls back to `grep`, and misses what was written in other words.
 | Agent | The notes it writes itself | What you need to do |
 |---|---|---|
 | **Claude Code**, **OpenClaude** | Markdown, one folder per project | nothing: `mem` finds the project's folder |
-| **Codex**, with its memory turned on | Markdown, one folder shared by all projects | list that folder: [Codex memory](docs/folders-documents.en.md#codex-memory) |
+| **Codex**, with its memory turned on | Markdown, shared by all projects | list their folder: [Codex memory](docs/folders-documents.en.md#codex-memory) |
 | **OpenCode** | its documentation describes none | nothing to search there; it can run `mem` on your other notes |
 
 Any agent that runs commands can use `mem`, once its instructions say so: `CLAUDE.md` for Claude Code, `AGENTS.md` for

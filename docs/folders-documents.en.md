@@ -45,8 +45,8 @@ mem --dir ~/Obsidian/MyVault search "handover plan"
 
 Codex can keep its own memory; it is off by default
 ([its documentation](https://learn.chatgpt.com/docs/customization/memories.md)). Once turned on, it writes Markdown
-notes to a single folder for all projects: `~/.codex/memories_v2/`, or `~/.codex/memories/` if that one already existed.
-`mem` does not find it on its own, so list it:
+notes, shared by all projects, to `~/.codex/memories_v2/`, or to `~/.codex/memories/` if that one already existed. The
+desktop app can use both. `mem` does not find them on its own: list the one that exists, or both.
 
 ```
 mkdir -p ~/.config/mem ~/.local/share/mem
@@ -55,7 +55,13 @@ mem --dir ~/.codex/memories_v2 search "deployment"
 ```
 
 `memory_summary.md`, which Codex already loads at every session, stays out of default searches. Everything else is
-searched, including the `MEMORY.md` of the older folder, where Codex keeps the essentials.
+searched, including the `MEMORY.md` of the older folder, where Codex keeps the essentials. That older folder also holds
+working files that repeat the others; to leave them out:
+
+```
+echo ~/.codex/memories/raw_memories.md >> ~/.config/mem/exclus
+echo ~/.codex/memories/phase2_workspace_diff.md >> ~/.config/mem/exclus
+```
 
 **To let Codex run `mem` itself**, tell it in `AGENTS.md`, and let it write to the index folder: otherwise `mem` stops
 with an error ("Read-only file system") whenever an index has to be built or refreshed. In `~/.codex/config.toml`, with a

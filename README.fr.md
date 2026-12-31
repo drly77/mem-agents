@@ -59,7 +59,7 @@ l'agent ne peut plus tout relire : il se rabat sur `grep`, et passe à côté de
 | Agent | Les notes qu'il écrit lui-même | Ce qu'il faut faire |
 |---|---|---|
 | **Claude Code**, **OpenClaude** | Markdown, un dossier par projet | rien : `mem` trouve celui du projet |
-| **Codex**, sa mémoire activée | Markdown, un dossier commun à tous les projets | déclarer ce dossier : [la mémoire de Codex](docs/dossiers-documents.fr.md#la-mémoire-de-codex) |
+| **Codex**, sa mémoire activée | Markdown, communes à tous les projets | déclarer leur dossier : [la mémoire de Codex](docs/dossiers-documents.fr.md#la-mémoire-de-codex) |
 | **OpenCode** | sa documentation n'en décrit pas | rien à chercher de ce côté ; il peut lancer `mem` sur vos autres notes |
 
 Tout agent qui lance des commandes peut se servir de `mem`, si vous le lui dites dans ses consignes : `CLAUDE.md` pour

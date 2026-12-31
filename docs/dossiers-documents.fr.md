@@ -46,8 +46,9 @@ mem --dossier ~/Obsidian/MonCoffre chercher "plan de reprise"
 
 Codex peut tenir sa propre mémoire ; elle est éteinte au départ
 ([sa documentation](https://learn.chatgpt.com/docs/customization/memories.md)). Une fois activée, elle écrit des notes
-Markdown dans un seul dossier pour tous les projets : `~/.codex/memories_v2/`, ou `~/.codex/memories/` s'il existait déjà.
-`mem` ne le trouve pas tout seul, déclarez-le :
+Markdown, communes à tous les projets, dans `~/.codex/memories_v2/`, ou dans `~/.codex/memories/` s'il existait déjà.
+L'application de bureau peut se servir des deux. `mem` ne les trouve pas tout seul : déclarez celui qui existe, ou les
+deux.
 
 ```
 mkdir -p ~/.config/mem ~/.local/share/mem
@@ -56,7 +57,13 @@ mem --dossier ~/.codex/memories_v2 chercher "déploiement"
 ```
 
 `memory_summary.md`, que Codex charge déjà à chaque session, reste hors de la recherche par défaut. Le reste se
-cherche, y compris le `MEMORY.md` de l'ancien dossier, où Codex range l'essentiel.
+cherche, y compris le `MEMORY.md` de l'ancien dossier, où Codex range l'essentiel. Cet ancien dossier contient aussi des
+fichiers de travail, qui répètent les autres ; pour les écarter :
+
+```
+echo ~/.codex/memories/raw_memories.md >> ~/.config/mem/exclus
+echo ~/.codex/memories/phase2_workspace_diff.md >> ~/.config/mem/exclus
+```
 
 **Pour que Codex lance `mem` lui-même**, dites-le-lui dans `AGENTS.md`, et laissez-le écrire dans le dossier des index :
 sinon, `mem` s'arrête sur une erreur (« Read-only file system ») dès qu'un index est à faire ou à refaire. Dans
