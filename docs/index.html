@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>mem: search your coding agents' memory</title>
+<meta name="description" content="mem finds what your coding agents already wrote down, by words and by meaning, on your machine.">
+<style>
+@font-face{font-family:Kalam;font-weight:700;src:url(fonts/kalam-700.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Geist;font-weight:100 900;src:url(fonts/geist.woff2) format("woff2");font-display:swap}
+:root{color-scheme:light dark;--papier:#EEF1F5;--crayon:#24324A;--doux:#55627C;--filet:#C9D1DE;--marqueur:#F1B13B}
+@media (prefers-color-scheme:dark){:root{--papier:#10161F;--crayon:#DCE4F1;--doux:#A7B3C8;--filet:#2C384C;--marqueur:#B9862F}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--papier);color:var(--crayon);font:17px/1.5 Geist,system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1120px;margin:0 auto;padding:clamp(28px,6vw,64px) max(20px,env(safe-area-inset-right)) 64px max(20px,env(safe-area-inset-left))}
+h1{font:700 clamp(3rem,9vw,5rem)/1.1 Kalam,cursive;margin:0 0 .3em}
+h1 span{display:inline-block;line-height:.95;background:linear-gradient(transparent 55%,color-mix(in srgb,var(--marqueur) 70%,transparent) 55%);padding:0 .15em}
+.langues{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:40px 48px}
+section{display:grid;gap:18px;grid-template-rows:auto auto auto 1fr;align-content:start}
+h2{font-size:1rem;font-weight:600;color:var(--doux);margin:0}
+p{margin:0;font-size:1.12rem;text-wrap:pretty}
+img{display:block;width:100%;height:auto}
+ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--filet)}
+li{border-bottom:1px solid var(--filet)}
+li a{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 16px;padding:13px 0;color:inherit;font-weight:560;text-decoration:none}
+li a:hover b,li a:focus-visible b{text-decoration:underline;text-underline-offset:3px}
+li b{font-weight:560}li span{color:var(--doux);font-weight:400}
+code{font:inherit}
+@media (max-width:760px){.langues{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<h1><span>mem</span></h1>
+<div class="langues">
+<section lang="en"><h2>English</h2><p>It finds what your coding agents already wrote down, even when the question does not use the words of the note. One Python script, on your machine.</p><picture><source media="(prefers-color-scheme: dark)" srcset="storyboard-court.en.sombre.png"><img src="storyboard-court.en.png" width="1760" height="1494" alt="Four drawings: grep only sees its own words; mem searches by words and by meaning; it returns passages, not an answer; after /clear, the agent rereads its note and carries on."></picture><ul><li><a href="storyboard.en.html"><b>The story of <code>mem</code></b><span>twelve shots</span></a></li><li><a href="team.en.html"><b>The agent team it comes from</b><span>sixteen slides, with comments</span></a></li><li><a href="https://github.com/drly77/mem-agents#readme"><b>Code, install and documentation</b><span>on GitHub</span></a></li></ul></section>
+<section lang="fr"><h2>Français</h2><p>Il retrouve ce que vos agents de code ont déjà noté, même quand la question n'emploie pas les mots de la note. Un seul script Python, sur votre machine.</p><picture><source media="(prefers-color-scheme: dark)" srcset="storyboard-court.fr.sombre.png"><img src="storyboard-court.fr.png" width="1760" height="1494" alt="Quatre dessins : grep ne voit que ses mots ; mem cherche par les mots et par le sens ; il rend des passages, pas une réponse ; après /clear, l'agent relit son point et reprend."></picture><ul><li><a href="storyboard.fr.html"><b>L'histoire de <code>mem</code></b><span>douze plans</span></a></li><li><a href="equipe.fr.html"><b>L'équipe d'agents d'où il vient</b><span>seize diapositives commentées</span></a></li><li><a href="https://github.com/drly77/mem-agents/blob/main/README.fr.md"><b>Code, installation et documentation</b><span>sur GitHub</span></a></li></ul></section>
+</div>
+</main>
+</body>
+</html>
