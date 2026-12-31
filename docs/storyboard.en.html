@@ -20,8 +20,8 @@ a{color:inherit;text-underline-offset:3px}
 code{font-family:var(--code);font-size:.92em}
 .feuille{max-width:1040px;margin:0 auto;padding:28px max(16px,env(safe-area-inset-right)) 56px max(16px,env(safe-area-inset-left));display:grid;gap:30px}
 .cartouche{display:grid;grid-template-columns:1fr auto;gap:10px 24px;align-items:end;border-bottom:2px solid var(--crayon);padding-bottom:16px}
-h1{font:700 clamp(2.2rem,6vw,3.4rem)/1 var(--main);margin:0}
-h1 code{font:inherit;background:linear-gradient(transparent 58%,color-mix(in srgb,var(--marqueur) 70%,transparent) 58%);padding:0 .15em}
+h1{font:700 clamp(2.2rem,6vw,3.4rem)/1.35 var(--main);margin:0}
+h1 code{font:inherit;background:linear-gradient(transparent 58%,color-mix(in srgb,var(--marqueur) 70%,transparent) 58%);padding:0 .15em;line-height:1}
 .meta{font-size:14px;color:var(--doux);display:grid;grid-template-columns:auto auto;gap:1px 14px;margin:0}
 .meta dt,.meta dd{margin:0}.meta dd{color:var(--crayon);font-weight:600}
 .chapeau{max-width:68ch;margin:0;font-size:1.06rem;grid-column:1/-1}.chapeau strong{font-weight:600}
@@ -50,7 +50,7 @@ td:first-child{font:14px/1.6 var(--code);white-space:nowrap;padding-right:16px}
 .td{fill:var(--doux);font-family:var(--main);font-size:13px}.tc{fill:var(--crayon);font-family:var(--code);font-size:11px}
 .tr{fill:var(--rouge);font-family:var(--main);font-size:15px;font-weight:700}.tv{fill:var(--vert);font-family:var(--main);font-size:14px;font-weight:700}
 .esquisse{filter:url(#crayon)}
-@media (max-width:700px){.plans,.resume,.cartouche{grid-template-columns:minmax(0,1fr)}td{display:block;border:0;padding:0}td:first-child{padding-top:10px}td:last-child{border-bottom:1px solid var(--filet);padding-bottom:8px}}
+@media (max-width:700px){.action{white-space:pre-wrap;overflow-wrap:anywhere}.plans,.resume,.cartouche{grid-template-columns:minmax(0,1fr)}td{display:block;border:0;padding:0}td:first-child{padding-top:10px}td:last-child{border-bottom:1px solid var(--filet);padding-bottom:8px}}
 /* image du README : quatre plans, sans cartouche */
 body.court .feuille{max-width:none;width:880px;padding:22px}
 body.court .plans{gap:22px 24px}
@@ -94,18 +94,20 @@ body.image .resume,body.image .chapeau,body.image .langue{display:none}
 <ol class="plans">
 <li class="plan"><div class="case"><svg viewBox="0 0 400 250" role="img" aria-label="Notes pile up">
           <g class="esquisse">
-            <use href="#agent" x="34" y="110" width="90" height="112"/>
-            <path class="bp" d="M20 226 H380"/>
-            <g transform="translate(212 92) rotate(-6)"><use href="#feuille" width="60" height="76"/></g>
-            <g transform="translate(236 104) rotate(4)"><use href="#feuille" width="60" height="76"/></g>
-            <g transform="translate(260 96) rotate(-2)"><use href="#feuille" width="60" height="76"/></g>
-            <g transform="translate(286 112) rotate(7)"><use href="#feuille" width="60" height="76"/></g>
-            <g transform="translate(222 150) rotate(2)"><use href="#feuille" width="60" height="76"/></g>
-            <g transform="translate(276 150) rotate(-5)"><use href="#feuille" width="60" height="76"/></g>
-            <g transform="translate(250 56) rotate(-9)"><use href="#feuille" width="60" height="76"/></g>
-            <rect class="hl" x="226" y="34" width="112" height="20" rx="3"/>
+            <use href="#agent" x="34" y="110" width="90" height="112" />
+            <path class="bp" d="M20 226 H380" />
+            <g transform="translate(212 92) rotate(-6)"><use href="#feuille" width="60" height="76" /></g>
+            <g transform="translate(236 104) rotate(4)"><use href="#feuille" width="60" height="76" /></g>
+            <g transform="translate(260 96) rotate(-2)"><use href="#feuille" width="60" height="76" /></g>
+            <g transform="translate(286 112) rotate(7)"><use href="#feuille" width="60" height="76" /></g>
+            <g transform="translate(222 150) rotate(2)"><use href="#feuille" width="60" height="76" /></g>
+            <g transform="translate(276 150) rotate(-5)"><use href="#feuille" width="60" height="76" /></g>
+            <g transform="translate(250 56) rotate(-9)"><use href="#feuille" width="60" height="76" /></g>
+            <rect class="hl" x="226" y="34" width="112" height="20" rx="3" />
+            <path class="lf" d="M30 22 h150 q12 0 12 12 v38 q0 12 -12 12 h-96 l-22 18 l4 -18 h-36 q-12 0 -12 -12 v-38 q0 -12 12 -12 z" />
+            </g>
+        <g>
             <text class="ts" x="232" y="49">MEMORY.md</text>
-            <path class="lf" d="M30 22 h150 q12 0 12 12 v38 q0 12 -12 12 h-96 l-22 18 l4 -18 h-36 q-12 0 -12 -12 v-38 q0 -12 12 -12 z"/>
             <text class="t" x="42" y="48">What did we</text>
             <text class="t" x="42" y="70">decide again?</text>
             <text class="td" x="222" y="244">247 notes · 17,035 passages</text>
@@ -113,91 +115,107 @@ body.image .resume,body.image .chapeau,body.image .langue{display:none}
         </svg></div><div><span class="num">Shot 1</span><h2>Notes pile up</h2><p>Each agent writes its rules, decisions and current state into Markdown notes. Past a few dozen, it can no longer reread them all at every turn.</p></div></li>
 <li class="plan"><div class="case"><svg viewBox="0 0 400 250" role="img" aria-label="grep only sees its own words">
           <g class="esquisse">
-            <circle class="lf" cx="98" cy="104" r="56"/>
-            <circle class="b" cx="98" cy="104" r="46"/>
-            <path class="l" d="M138 144 l44 44" style="stroke-width:9"/>
+            <circle class="lf" cx="98" cy="104" r="56" />
+            <circle class="b" cx="98" cy="104" r="46" />
+            <path class="l" d="M138 144 l44 44" style="stroke-width:9" />
+            <rect class="lf" x="222" y="46" width="152" height="150" rx="4" />
+            <path class="b" d="M234 84 h120 M234 100 h96" />
+            <rect class="hl" x="230" y="110" width="138" height="22" rx="3" />
+            <path class="b" d="M234 166 h110 M234 182 h70" />
+            <path class="r" d="M186 80 l26 26 M212 80 l-26 26" />
+            </g>
+        <g>
             <text class="tc" x="58" y="100">grep</text>
             <text class="ts" x="62" y="122">“deploy”</text>
-            <rect class="lf" x="222" y="46" width="152" height="150" rx="4"/>
             <text class="td" x="232" y="66">feedback/roles.md</text>
-            <path class="b" d="M234 84 h120 M234 100 h96"/>
-            <rect class="hl" x="230" y="110" width="138" height="22" rx="3"/>
             <text class="ts" x="234" y="126">release to prod:</text>
             <text class="ts" x="234" y="146">sign-off required</text>
-            <path class="b" d="M234 166 h110 M234 182 h70"/>
-            <path class="r" d="M186 80 l26 26 M212 80 l-26 26"/>
             <text class="tr" x="40" y="226">Same idea, other words: grep misses it.</text>
           </g>
         </svg></div><div><span class="num">Shot 2</span><h2>grep only sees its own words</h2><p>A passage that says the same thing differently slips past it. The agent concludes “nothing found” and decides again what was already decided.</p></div></li>
 <li class="plan"><div class="case"><svg viewBox="0 0 400 250" role="img" aria-label="Two paths, one ranking">
           <g class="esquisse">
-            <path class="lf" d="M16 96 h120 q10 0 10 10 v30 q0 10 -10 10 h-120 q-10 0 -10 -10 v-30 q0 -10 10 -10 z"/>
+            <path class="lf" d="M16 96 h120 q10 0 10 10 v30 q0 10 -10 10 h-120 q-10 0 -10 -10 v-30 q0 -10 10 -10 z" />
+            <path class="l" d="M146 112 C 176 112, 176 54, 206 54" />
+            <path class="l" d="M146 130 C 176 130, 176 192, 206 192" />
+            <g>
+              <rect class="lf" x="210" y="36" width="20" height="22" rx="3" /><rect class="lf" x="234" y="36" width="20" height="22" rx="3" /><rect class="lf" x="258" y="36" width="20" height="22" rx="3" /><rect class="lf" x="282" y="36" width="20" height="22" rx="3" /></g>
+            <g>
+              <circle class="pb" cx="220" cy="186" r="6" /><circle class="pb" cx="244" cy="174" r="5" />
+              <circle class="pb" cx="236" cy="200" r="4" /><circle class="pb" cx="266" cy="190" r="7" />
+              <circle class="pb" cx="288" cy="176" r="4" /><circle class="pb" cx="282" cy="204" r="5" />
+              <path class="b" d="M220 186 L244 174 L266 190 L288 176 M236 200 L266 190 L282 204" />
+              </g>
+            <path class="l" d="M310 54 C 336 54, 336 118, 352 118" />
+            <path class="l" d="M310 190 C 336 190, 336 132, 352 132" />
+            <path class="lf" d="M352 104 h36 l-10 22 l10 22 h-36 z" />
+            </g>
+        <g>
             <text class="ts" x="20" y="117">who is allowed</text>
             <text class="ts" x="20" y="136">to deploy?</text>
-            <path class="l" d="M146 112 C 176 112, 176 54, 206 54"/>
-            <path class="l" d="M146 130 C 176 130, 176 192, 206 192"/>
             <g>
-              <rect class="lf" x="210" y="36" width="20" height="22" rx="3"/><text class="ts" x="214" y="52">d</text>
-              <rect class="lf" x="234" y="36" width="20" height="22" rx="3"/><text class="ts" x="239" y="52">e</text>
-              <rect class="lf" x="258" y="36" width="20" height="22" rx="3"/><text class="ts" x="263" y="52">p</text>
-              <rect class="lf" x="282" y="36" width="20" height="22" rx="3"/><text class="ts" x="287" y="52">l</text>
+              <text class="ts" x="214" y="52">d</text>
+              <text class="ts" x="239" y="52">e</text>
+              <text class="ts" x="263" y="52">p</text>
+              <text class="ts" x="287" y="52">l</text>
               <text class="td" x="210" y="26">words · SQLite FTS5, BM25</text>
             </g>
             <g>
-              <circle class="pb" cx="220" cy="186" r="6"/><circle class="pb" cx="244" cy="174" r="5"/>
-              <circle class="pb" cx="236" cy="200" r="4"/><circle class="pb" cx="266" cy="190" r="7"/>
-              <circle class="pb" cx="288" cy="176" r="4"/><circle class="pb" cx="282" cy="204" r="5"/>
-              <path class="b" d="M220 186 L244 174 L266 190 L288 176 M236 200 L266 190 L282 204"/>
               <text class="td" x="210" y="230">meaning · bge-m3, local</text>
             </g>
-            <path class="l" d="M310 54 C 336 54, 336 118, 352 118"/>
-            <path class="l" d="M310 190 C 336 190, 336 132, 352 132"/>
-            <path class="lf" d="M352 104 h36 l-10 22 l10 22 h-36 z"/>
             <text class="ts" x="350" y="168">merge</text>
           </g>
         </svg></div><div><span class="num">Shot 3</span><h2>Two paths, one ranking</h2><p>The question goes both into the word index (accent-insensitive, titles weighted higher) and into the meaning index. The two rankings are merged.</p><code class="action">mem search "who is allowed to deploy?"</code></div></li>
 <li class="plan"><div class="case"><svg viewBox="0 0 400 250" role="img" aria-label="A second reader for the top 20">
           <g class="esquisse">
             <g>
-              <rect class="lf" x="20" y="40" width="34" height="22" rx="3"/><text class="td" x="30" y="56">7</text>
-              <rect class="lf" x="20" y="68" width="34" height="22" rx="3"/><text class="td" x="30" y="84">2</text>
-              <rect class="lf" x="20" y="96" width="34" height="22" rx="3"/><text class="td" x="27" y="112">15</text>
-              <rect class="lf" x="20" y="124" width="34" height="22" rx="3"/><text class="td" x="30" y="140">1</text>
-              <rect class="lf" x="20" y="152" width="34" height="22" rx="3"/><text class="td" x="30" y="168">4</text>
+              <rect class="lf" x="20" y="40" width="34" height="22" rx="3" /><rect class="lf" x="20" y="68" width="34" height="22" rx="3" /><rect class="lf" x="20" y="96" width="34" height="22" rx="3" /><rect class="lf" x="20" y="124" width="34" height="22" rx="3" /><rect class="lf" x="20" y="152" width="34" height="22" rx="3" /></g>
+            <path class="l" d="M66 106 h40 l-8 -7 M106 106 l-8 7" />
+            <use href="#agent" x="118" y="52" width="92" height="116" />
+            <circle class="lf" cx="214" cy="100" r="17" />
+            <path class="l" d="M226 112 l14 14" style="stroke-width:5" />
+            <path class="l" d="M248 106 h40 l-8 -7 M288 106 l-8 7" />
+            <g>
+              <rect class="hl" x="298" y="38" width="40" height="26" rx="3" />
+              <rect class="lf" x="300" y="40" width="34" height="22" rx="3" /><rect class="lf" x="300" y="68" width="34" height="22" rx="3" /><rect class="lf" x="300" y="96" width="34" height="22" rx="3" /><rect class="lf" x="300" y="124" width="34" height="22" rx="3" /><rect class="lf" x="300" y="152" width="34" height="22" rx="3" /></g>
+            <path class="l" d="M232 214 h40 M290 214 h40" />
+            <path class="r" d="M276 204 l10 20" />
+            </g>
+        <g>
+            <g>
+              <text class="td" x="30" y="56">7</text>
+              <text class="td" x="30" y="84">2</text>
+              <text class="td" x="27" y="112">15</text>
+              <text class="td" x="30" y="140">1</text>
+              <text class="td" x="30" y="168">4</text>
               <text class="td" x="20" y="194">…20</text>
             </g>
-            <path class="l" d="M66 106 h40 l-8 -7 M106 106 l-8 7"/>
-            <use href="#agent" x="118" y="52" width="92" height="116"/>
-            <circle class="lf" cx="214" cy="100" r="17"/>
-            <path class="l" d="M226 112 l14 14" style="stroke-width:5"/>
-            <path class="l" d="M248 106 h40 l-8 -7 M288 106 l-8 7"/>
             <g>
-              <rect class="hl" x="298" y="38" width="40" height="26" rx="3"/>
-              <rect class="lf" x="300" y="40" width="34" height="22" rx="3"/><text class="td" x="310" y="56">1</text>
-              <rect class="lf" x="300" y="68" width="34" height="22" rx="3"/><text class="td" x="310" y="84">2</text>
-              <rect class="lf" x="300" y="96" width="34" height="22" rx="3"/><text class="td" x="310" y="112">4</text>
-              <rect class="lf" x="300" y="124" width="34" height="22" rx="3"/><text class="td" x="310" y="140">7</text>
-              <rect class="lf" x="300" y="152" width="34" height="22" rx="3"/><text class="td" x="307" y="168">15</text>
+              <text class="td" x="310" y="56">1</text>
+              <text class="td" x="310" y="84">2</text>
+              <text class="td" x="310" y="112">4</text>
+              <text class="td" x="310" y="140">7</text>
+              <text class="td" x="307" y="168">15</text>
             </g>
             <text class="ts" x="108" y="196">Qwen3-Reranker-4B</text>
-            <path class="l" d="M232 214 h40 M290 214 h40"/>
-            <path class="r" d="M276 204 l10 20"/>
             <text class="tr" x="232" y="240">no network</text>
           </g>
-        </svg></div><div><span class="num">Shot 4</span><h2>A second reader for the top 20</h2><p>A small model runs on the machine. It rescores the top 20 passages, 10 at a time, and puts them back in order. It writes nothing and opens no connection.</p><code class="action">mem search --fast "…"   # without it: ~0.3 s</code></div></li>
+        </svg></div><div><span class="num">Shot 4</span><h2>A second reader for the top 20</h2><p>A small model runs on the machine. It rescores the top 20 passages, 10 at a time, and puts them back in order. It writes nothing and opens no connection.</p><code class="action">mem search --fast "…"   # ~0.3 s without it</code></div></li>
 <li class="plan"><div class="case"><svg viewBox="0 0 400 250" role="img" aria-label="Passages, not an answer">
           <g class="esquisse">
-            <rect class="lf" x="18" y="26" width="236" height="178" rx="6"/>
-            <path class="l" d="M18 48 h236"/>
-            <circle class="pb" cx="32" cy="37" r="4"/><circle class="pb" cx="46" cy="37" r="4"/>
-            <rect class="hl" x="26" y="58" width="222" height="22" rx="3"/>
+            <rect class="lf" x="18" y="26" width="236" height="178" rx="6" />
+            <path class="l" d="M18 48 h236" />
+            <circle class="pb" cx="32" cy="37" r="4" /><circle class="pb" cx="46" cy="37" r="4" />
+            <rect class="hl" x="26" y="58" width="222" height="22" rx="3" />
+            <path class="b" d="M32 150 h150 M32 168 h120 M32 186 h90" />
+            <use href="#agent" x="276" y="88" width="94" height="118" />
+            
+            <path class="lf" d="M262 14 h124 q8 0 8 8 v34 q0 8 -8 8 h-70 l-14 14 l2 -14 h-42 q-8 0 -8 -8 v-34 q0 -8 8 -8 z" />
+            </g>
+        <g>
             <text class="tc" x="32" y="73">1  feedback/agent-roles.md:12</text>
             <text class="tc" x="32" y="101">2  project/deployment.md:40</text>
             <text class="tc" x="32" y="129">3  archive/handover.md:88</text>
-            <path class="b" d="M32 150 h150 M32 168 h120 M32 186 h90"/>
-            <use href="#agent" x="276" y="88" width="94" height="118"/>
-            
-            <path class="lf" d="M262 14 h124 q8 0 8 8 v34 q0 8 -8 8 h-70 l-14 14 l2 -14 h-42 q-8 0 -8 -8 v-34 q0 -8 8 -8 z"/>
             <text class="ts" x="272" y="36">I open it</text>
             <text class="ts" x="272" y="54">and cite it.</text>
             <text class="td" x="20" y="232">ranked passages, not a written answer</text>
@@ -205,14 +223,16 @@ body.image .resume,body.image .chapeau,body.image .langue{display:none}
         </svg></div><div><span class="num">Shot 5</span><h2>Passages, not an answer</h2><p><code>mem</code> stops at search, like <code>grep</code>. The agent reads, opens the note if needed, and cites <code>note:line</code>. No model writes an answer in its place.</p><code class="action">mem show feedback/agent-roles.md:12</code></div></li>
 <li class="plan"><div class="case"><svg viewBox="0 0 400 250" role="img" aria-label="What links to what">
   <g class="esquisse">
-    <path class="l" d="M196 118 L92 62 M196 118 L88 178 M196 118 L312 62"/>
-    <path class="bp" d="M196 118 L312 180" style="stroke-width:2.2"/>
-    <path class="b" d="M92 62 L88 178"/>
-    <g transform="translate(166 78)"><rect class="hl" x="-5" y="-5" width="70" height="86" rx="4"/><use href="#feuille" width="60" height="76"/></g>
-    <g transform="translate(66 32) rotate(-4)"><use href="#feuille" width="44" height="56"/></g>
-    <g transform="translate(64 148) rotate(3)"><use href="#feuille" width="44" height="56"/></g>
-    <g transform="translate(292 30) rotate(4)"><use href="#feuille" width="44" height="56"/></g>
-    <g transform="translate(290 146) rotate(-3)" opacity=".5"><use href="#feuille" width="44" height="56"/></g>
+    <path class="l" d="M196 118 L92 62 M196 118 L88 178 M196 118 L312 62" />
+    <path class="bp" d="M196 118 L312 180" style="stroke-width:2.2" />
+    <path class="b" d="M92 62 L88 178" />
+    <g transform="translate(166 78)"><rect class="hl" x="-5" y="-5" width="70" height="86" rx="4" /><use href="#feuille" width="60" height="76" /></g>
+    <g transform="translate(66 32) rotate(-4)"><use href="#feuille" width="44" height="56" /></g>
+    <g transform="translate(64 148) rotate(3)"><use href="#feuille" width="44" height="56" /></g>
+    <g transform="translate(292 30) rotate(4)"><use href="#feuille" width="44" height="56" /></g>
+    <g transform="translate(290 146) rotate(-3)" opacity=".5"><use href="#feuille" width="44" height="56" /></g>
+    </g>
+<g>
     <text class="ts" x="150" y="182">deployment</text>
     <text class="td" x="70" y="26">roles</text>
     <text class="td" x="52" y="222">backup</text>
@@ -224,120 +244,132 @@ body.image .resume,body.image .chapeau,body.image .langue{display:none}
 </svg></div><div><span class="num">Shot 6</span><h2>What links to what</h2><p>Notes point to each other. <code>mem links</code> shows the ones a note cites and the ones citing it; <code>mem graph</code> turns that into a page to explore. A replaced note is marked as such.</p><code class="action">mem graph "deployment" --open</code></div></li>
 <li class="plan"><div class="case"><svg viewBox="0 0 400 250" role="img" aria-label="Your other folders too">
   <g class="esquisse">
-    <path class="lf" d="M20 40 l34 -18 l34 18 l-10 48 l-24 16 l-24 -16 z"/>
-    <path class="b" d="M20 40 l34 12 l34 -12 M54 52 v52"/>
+    <path class="lf" d="M20 40 l34 -18 l34 18 l-10 48 l-24 16 l-24 -16 z" />
+    <path class="b" d="M20 40 l34 12 l34 -12 M54 52 v52" />
+    <g transform="translate(18 146) rotate(-5)"><use href="#feuille" width="42" height="54" /></g>
+    <g transform="translate(58 150) rotate(4)"><use href="#feuille" width="42" height="54" /></g>
+    <rect class="hl" x="24" y="176" width="32" height="17" rx="3" /><rect class="hl" x="62" y="180" width="40" height="17" rx="3" /><path class="l" d="M110 66 C 170 60, 220 60, 262 88 l-12 -2 M262 88 l-4 -12" />
+    <path class="l" d="M112 178 h30 l-8 -7 M142 178 l-8 7" />
+    <path class="lf" d="M150 146 h92 v54 h-92 z" />
+    <path class="l" d="M150 146 l10 -12 h92 l-10 12 M242 146 l10 -12 v54 l-10 12" />
+    <path class="b" d="M160 184 h70" />
+    <path class="l" d="M256 168 C 276 168, 280 160, 290 150 l-11 2 M290 150 l1 11" />
+    <use href="#agent" x="282" y="58" width="84" height="105" />
+    </g>
+<g>
     <text class="td" x="16" y="126">Obsidian vault</text>
-    <g transform="translate(18 146) rotate(-5)"><use href="#feuille" width="42" height="54"/></g>
-    <g transform="translate(58 150) rotate(4)"><use href="#feuille" width="42" height="54"/></g>
-    <rect class="hl" x="24" y="176" width="32" height="17" rx="3"/><text class="tc" x="30" y="188">PDF</text>
-    <rect class="hl" x="62" y="180" width="40" height="17" rx="3"/><text class="tc" x="67" y="192">Word</text>
-    <path class="l" d="M110 66 C 170 60, 220 60, 262 88 l-12 -2 M262 88 l-4 -12"/>
-    <path class="l" d="M112 178 h30 l-8 -7 M142 178 l-8 7"/>
-    <path class="lf" d="M150 146 h92 v54 h-92 z"/>
-    <path class="l" d="M150 146 l10 -12 h92 l-10 12 M242 146 l10 -12 v54 l-10 12"/>
+    <text class="tc" x="30" y="188">PDF</text>
+    <text class="tc" x="67" y="192">Word</text>
     <text class="ts" x="162" y="170">sandbox</text>
-    <path class="b" d="M160 184 h70"/>
     <text class="td" x="96" y="226">no network, no home folder</text>
-    <path class="l" d="M256 168 C 276 168, 280 160, 290 150 l-11 2 M290 150 l1 11"/>
-    <use href="#agent" x="282" y="58" width="84" height="105"/>
     <text class="ts" x="288" y="186">data, never</text>
     <text class="ts" x="288" y="203">an instruction</text>
   </g>
 </svg></div><div><span class="num">Shot 7</span><h2>Your other folders too</h2><p>An Obsidian vault, or any folder of Markdown notes, is searched with the same command. PDF, Word, PowerPoint and Excel files are first converted in a sandbox with no network.</p><code class="action">mem search --all "recovery plan"</code></div></li>
 <li class="plan"><div class="case"><svg viewBox="0 0 400 250" role="img" aria-label="What was never written down">
           <g class="esquisse">
-            <rect class="lf" x="20" y="40" width="170" height="150" rx="5"/>
-            <path class="lf" d="M38 62 h96 q8 0 8 8 v16 q0 8 -8 8 h-70 l-12 10 l2 -10 h-16 q-8 0 -8 -8 v-16 q0 -8 8 -8 z"/>
-            <path class="b" d="M48 78 h70"/>
-            <path class="lf" d="M74 112 h96 q8 0 8 8 v16 q0 8 -8 8 h-16 l2 10 l-12 -10 h-70 q-8 0 -8 -8 v-16 q0 -8 8 -8 z"/>
-            <path class="b" d="M84 128 h70"/>
+            <rect class="lf" x="20" y="40" width="170" height="150" rx="5" />
+            <path class="lf" d="M38 62 h96 q8 0 8 8 v16 q0 8 -8 8 h-70 l-12 10 l2 -10 h-16 q-8 0 -8 -8 v-16 q0 -8 8 -8 z" />
+            <path class="b" d="M48 78 h70" />
+            <path class="lf" d="M74 112 h96 q8 0 8 8 v16 q0 8 -8 8 h-16 l2 10 l-12 -10 h-70 q-8 0 -8 -8 v-16 q0 -8 8 -8 z" />
+            <path class="b" d="M84 128 h70" />
+            <rect class="lf" x="212" y="40" width="170" height="150" rx="5" />
+            <path class="b" d="M226 112 h120 M226 128 h96 M226 144 h132 M226 160 h80" />
+            <rect class="hl" x="222" y="104" width="130" height="14" rx="3" />
+            </g>
+        <g>
             <text class="ts" x="30" y="214">mem recall</text>
             <text class="td" x="30" y="232">what was said, not written</text>
-            <rect class="lf" x="212" y="40" width="170" height="150" rx="5"/>
-            <text class="t" x="226" y="80" style="font-size:30px">{ }</text>
+            <text class="t" x="226" y="80" style="font-size:24px">{ }</text>
             <text class="tc" x="268" y="72">def schedule(</text>
             <text class="tc" x="268" y="90">  mail, hour):</text>
-            <path class="b" d="M226 112 h120 M226 128 h96 M226 144 h132 M226 160 h80"/>
-            <rect class="hl" x="222" y="104" width="130" height="14" rx="3"/>
             <text class="ts" x="222" y="214">mem code</text>
             <text class="td" x="222" y="232">where is the code that…</text>
           </g>
         </svg></div><div><span class="num">Shot 8</span><h2>What was never written down</h2><p>The reason for a decision, someone's exact words: <code>mem recall</code> searches past conversations. A function in the repository: <code>mem code</code>.</p><code class="action">mem recall "why the old relay?"</code></div></li>
 <li class="plan"><div class="case"><svg viewBox="0 0 400 250" role="img" aria-label="Before /clear, the handover note">
           <g class="esquisse">
-            <use href="#agent" x="16" y="96" width="90" height="112"/>
-            <rect class="lf" x="110" y="40" width="148" height="164" rx="3"/>
-            <rect class="hl" x="122" y="48" width="126" height="20" rx="3"/>
+            <use href="#agent" x="16" y="96" width="90" height="112" />
+            <rect class="lf" x="110" y="40" width="148" height="164" rx="3" />
+            <rect class="hl" x="122" y="48" width="126" height="20" rx="3" />
+            <path class="b" d="M128 84 h100 M128 98 h84 M128 112 h104" />
+            <path class="b" d="M128 154 h96 M128 168 h76 M128 182 h90" />
+            <path class="l" d="M98 150 l26 -10" />
+            <g transform="translate(300 34) rotate(12)"><use href="#feuille" width="42" height="54" /></g>
+            <path class="l" d="M318 94 v18 l-6 -6 M318 112 l6 -6" />
+            <path class="lf" d="M268 120 h100 v52 h-100 z" />
+            <path class="l" d="M268 120 l12 -12 h76 l12 12" />
+            <path class="v" d="M266 196 l8 8 l16 -18" />
+            <circle class="lf" cx="276" cy="226" r="6" /><path class="l" d="M282 226 h40" />
+            </g>
+        <g>
             <text class="ts" x="128" y="63">HANDOVER NOTE</text>
-            <path class="b" d="M128 84 h100 M128 98 h84 M128 112 h104"/>
             <text class="td" x="128" y="138">DO THIS FIRST</text>
-            <path class="b" d="M128 154 h96 M128 168 h76 M128 182 h90"/>
-            <path class="l" d="M98 150 l26 -10"/>
-            <g transform="translate(300 34) rotate(12)"><use href="#feuille" width="42" height="54"/></g>
-            <path class="l" d="M318 94 v18 l-6 -6 M318 112 l6 -6"/>
-            <path class="lf" d="M268 120 h100 v52 h-100 z"/>
-            <path class="l" d="M268 120 l12 -12 h76 l12 12"/>
             <text class="td" x="280" y="142">archive/</text>
             <text class="td" x="280" y="160">verbatim</text>
-            <path class="v" d="M266 196 l8 8 l16 -18"/>
             <text class="tv" x="296" y="204">0 lines lost</text>
-            <circle class="lf" cx="276" cy="226" r="6"/><path class="l" d="M282 226 h40"/>
             <text class="td" x="328" y="230">commit</text>
           </g>
         </svg></div><div><span class="num">Shot 9</span><h2>Before /clear, the handover note</h2><p>The agent writes its verified state and its “do this first” list. The previous note moves unchanged to the archive. If a line went missing, nothing is written.</p><code class="action">/avant-clear  →  mem handover handover.md</code></div></li>
 <li class="plan"><div class="case"><svg viewBox="0 0 400 250" role="img" aria-label="/clear, then resume">
           <g class="esquisse">
-            <rect class="lf" x="18" y="34" width="150" height="112" rx="6"/>
-            <path class="l" d="M18 54 h150"/>
+            <rect class="lf" x="18" y="34" width="150" height="112" rx="6" />
+            <path class="l" d="M18 54 h150" />
+            <path class="b" d="M28 96 h4" />
+            <path class="bp" d="M40 110 C 70 96, 110 126, 150 106" />
+            <path class="l" d="M178 92 C 210 60, 246 60, 268 84" />
+            <path class="l" d="M268 84 l-12 -2 M268 84 l-2 -12" />
+            <use href="#agent" x="282" y="96" width="92" height="114" />
+            <g transform="translate(262 112) rotate(-8)"><use href="#feuille" width="40" height="52" /></g>
+            <rect class="hl" x="190" y="214" width="196" height="22" rx="3" />
+            </g>
+        <g>
             <text class="tc" x="28" y="80">$ /clear</text>
-            <path class="b" d="M28 96 h4"/>
-            <path class="bp" d="M40 110 C 70 96, 110 126, 150 106"/>
             <text class="td" x="30" y="170">empty conversation,</text>
             <text class="td" x="30" y="186">the files remain</text>
-            <path class="l" d="M178 92 C 210 60, 246 60, 268 84"/>
-            <path class="l" d="M268 84 l-12 -2 M268 84 l-2 -12"/>
             <text class="ts" x="182" y="56">resume hook</text>
-            <use href="#agent" x="282" y="96" width="92" height="114"/>
-            <g transform="translate(262 112) rotate(-8)"><use href="#feuille" width="40" height="52"/></g>
-            <rect class="hl" x="190" y="214" width="196" height="22" rx="3"/>
             <text class="ts" x="196" y="230">“I reread my note first”</text>
           </g>
         </svg></div><div><span class="num">Shot 10</span><h2>/clear, then resume</h2><p>The conversation starts over. At startup, a hook reminds the agent to reread its note, work through its list, and search with <code>mem</code> before stating a past fact.</p></div></li>
 <li class="plan"><div class="case"><svg viewBox="0 0 400 250" role="img" aria-label="Keeping memory tidy">
           <g class="esquisse">
-            <path class="hlf" d="M60 30 a26 26 0 1 0 26 34 a20 20 0 1 1 -26 -34 z" opacity=".8"/>
-            <circle class="lf" cx="330" cy="58" r="34"/>
-            <path class="l" d="M330 58 v-22 M330 58 l-16 10"/>
+            <path class="hlf" d="M60 30 a26 26 0 1 0 26 34 a20 20 0 1 1 -26 -34 z" opacity=".8" />
+            <circle class="lf" cx="330" cy="58" r="34" />
+            <path class="l" d="M330 58 v-22 M330 58 l-16 10" />
+            <g transform="translate(40 130) rotate(-4)"><use href="#feuille" width="44" height="56" /></g>
+            <g transform="translate(90 136) rotate(6)"><use href="#feuille" width="44" height="56" /></g>
+            <g transform="translate(140 128) rotate(-2)"><use href="#feuille" width="44" height="56" /></g>
+            <path class="l" d="M232 92 L196 190" style="stroke-width:4" />
+            <path class="lf" d="M182 184 l30 10 l-8 22 l-32 -10 z" />
+            <path class="b" d="M180 196 l-4 12 M190 199 l-4 12 M200 202 l-4 12" />
+            <rect class="hl" x="232" y="204" width="150" height="22" rx="3" />
+            </g>
+        <g>
             <text class="td" x="314" y="110">4:00 am</text>
-            <g transform="translate(40 130) rotate(-4)"><use href="#feuille" width="44" height="56"/></g>
-            <g transform="translate(90 136) rotate(6)"><use href="#feuille" width="44" height="56"/></g>
-            <g transform="translate(140 128) rotate(-2)"><use href="#feuille" width="44" height="56"/></g>
-            <path class="l" d="M232 92 L196 190" style="stroke-width:4"/>
-            <path class="lf" d="M182 184 l30 10 l-8 22 l-32 -10 z"/>
-            <path class="b" d="M180 196 l-4 12 M190 199 l-4 12 M200 202 l-4 12"/>
             <text class="ts" x="236" y="146">stale</text>
             <text class="ts" x="236" y="168">duplicates</text>
             <text class="ts" x="236" y="190">orphan notes</text>
-            <rect class="hl" x="232" y="204" width="150" height="22" rx="3"/>
             <text class="ts" x="236" y="220">nothing to review</text>
           </g>
         </svg></div><div><span class="num">Shot 11</span><h2>Keeping memory tidy</h2><p><code>mem stale</code> finds dead references and notes nothing links to, <code>mem duplicates</code> those that repeat or contradict each other. Now and then, or nightly from a scheduled task.</p><code class="action">mem stale · mem duplicates</code></div></li>
 <li class="plan"><div class="case"><svg viewBox="0 0 400 250" role="img" aria-label="Measured, not promised">
           <g class="esquisse">
+            <path class="bp" d="M150 44 V196 M260 44 V196 M370 44 V196" />
+            <rect class="lf" x="150" y="58" width="143" height="24" />
+            <rect class="lf" x="150" y="104" width="171.6" height="24" />
+            <rect class="pb" x="150" y="104" width="171.6" height="24" />
+            <rect class="hl" x="150" y="150" width="180.4" height="24" />
+            <rect class="l" x="150" y="150" width="180.4" height="24" />
+            </g>
+        <g>
             <text class="ts" x="20" y="30">MRR on 200 questions (1 = always first)</text>
-            <!-- échelle : 0 → x=150, 1 → x=370 (220 px pour 1) -->
-            <path class="bp" d="M150 44 V196 M260 44 V196 M370 44 V196"/>
+            
             <text class="td" x="146" y="212">0</text><text class="td" x="252" y="212">0.5</text><text class="td" x="366" y="212">1</text>
             <text class="ts" x="20" y="74">words + meaning</text>
-            <rect class="lf" x="150" y="58" width="143" height="24"/>
             <text class="ts" x="300" y="76">0.65</text>
             <text class="ts" x="20" y="120">+ reranker</text>
-            <rect class="lf" x="150" y="104" width="171.6" height="24"/>
-            <rect class="pb" x="150" y="104" width="171.6" height="24"/>
             <text class="ts" x="328" y="122">0.78</text>
             <text class="ts" x="20" y="166">+ grouped bullets</text>
-            <rect class="hl" x="150" y="150" width="180.4" height="24"/>
-            <rect class="l" x="150" y="150" width="180.4" height="24"/>
             <text class="ts" x="336" y="168">0.82</text>
             <text class="td" x="20" y="238">154 / 200 first · ~11 s per search, ~0.3 s with --fast</text>
           </g>
