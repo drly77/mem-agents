@@ -51,10 +51,12 @@ searched by meaning nor reranked: dates matter more than closeness of meaning th
 Recognized conventions: the YAML front matter of Claude Code notes (`name`, `description`,
 `metadata.type`), dates at the start of an entry (`- 08/11 …`, `## 2026-11-08`), and handover notes
 ("POINT DE REPRISE") treated as a log: their old passages rank below rules, unless the question asks
-for the "latest" (« dernier ») state. A note at the root of the memory folder without `type:` is
-treated as an index and left out of default searches; `mem status` lists it, and `mem search` mentions it
-when it finds nothing. `mem bench` exits with code 3 if a question expects such a note, since the score is then
-wrong, and with code 2 if an expected note does not exist.
+for the "latest" (« dernier ») state.
+
+The file the agent already loads at every session is left out of default searches: `MEMORY.md` at the root of the
+memory folder, or `memory_summary.md` if there is one (Codex). So is a note whose header says `type: index`: `mem status`
+lists it, and `mem search` mentions it when it finds nothing. `mem bench` exits with code 3 if a question expects such a
+note, since the score is then wrong, and with code 2 if an expected note does not exist.
 
 A video transcript kept in a note, with one timed sentence per line (`> 12:34 text`), is cut into passages of
 about 1,200 characters, always at the start of a timed line.

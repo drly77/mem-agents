@@ -604,6 +604,12 @@ class DatesGit:
         return dates
 
 
+def fichier_index(racine: Path) -> str:
+    """Le fichier de la racine que l'agent a déjà dans son contexte à chaque session, seul laissé hors de la recherche
+    par défaut : memory_summary.md chez Codex, dont le MEMORY.md est au contraire à chercher ; MEMORY.md ailleurs."""
+    return "memory_summary.md" if (racine / "memory_summary.md").is_file() else "MEMORY.md"
+
+
 def decouper(chemin: Path, racine: Path, dates_git: DatesGit | None = None, origines: list | None = None,
              contenu: str | None = None):
     """Passages d'une note : coupés par titre (#) ou entrée de liste de premier niveau. Avec dates_git, un passage
@@ -624,7 +630,9 @@ def decouper(chemin: Path, racine: Path, dates_git: DatesGit | None = None, orig
             m = re.match(r"\s*([A-Za-z_]+):", l)
             if m:
                 entete.pop(m.group(1), None)
-    type_ = entete.get("type") or (rel.split("/")[0] if "/" in rel else "index")
+    dossier = rel.split("/")[0] if "/" in rel else ""
+    type_ = entete.get("type") or ("index" if rel == fichier_index(racine)
+                                   else "note" if dossier in ("", "index") else dossier)
     if document:
         type_ = "document"
     elif rel.startswith("archive/"):
@@ -1516,7 +1524,7 @@ def chercher(racine: Path, base: Path, mots: str, n=5, type_=None, depuis=None, 
         if not avec_archives:
             sql += " AND type != 'archive'"
         if not type_ and not dans:
-            sql += " AND type != 'index'"  # MEMORY.md est déjà dans le contexte de chaque session
+            sql += " AND type != 'index'"  # déjà dans le contexte de chaque session (fichier_index)
         clause, valeurs = filtre_dans(dans)
         sql += clause
         args += valeurs
@@ -1866,32 +1874,31 @@ def lignes_a_montrer(texte: str, question: str) -> list[str]:
     return sortie + (["…"] if choisies[-1] < len(lignes) - 1 else [])
 
 
-def notes_sans_type(base: Path) -> list[str]:
-    """Notes à la racine sans « type: », classées index et donc hors de la recherche par défaut ; MEMORY.md, index
-    voulu, mis à part. Base absente ou illisible : liste vide, l'avis n'est qu'une aide."""
+def notes_de_type_index(base: Path) -> list[str]:
+    """Notes que leur en-tête classe « type: index », donc hors de la recherche par défaut ; le fichier déjà dans le
+    contexte (fichier_index), écarté exprès, mis à part. Base absente ou illisible : liste vide, l'avis n'est qu'une aide."""
     try:
         con = sqlite3.connect(uri_lecture(base), uri=True)
         try:
-            return [f for (f,) in con.execute("SELECT DISTINCT fichier FROM passages WHERE type = 'index' "
-                                              "AND fichier != 'MEMORY.md' ORDER BY fichier")]
+            return [f for (f,) in con.execute("SELECT DISTINCT fichier FROM passages WHERE type = 'index' AND fichier "
+                                              "NOT IN ('MEMORY.md', 'memory_summary.md') ORDER BY fichier")]
         finally:
             con.close()
     except sqlite3.Error:
         return []
 
 
-def avis_sans_type(base: Path) -> None:
-    """Sur stderr : un dossier plat sans « type: » ne donne sinon qu'un « aucun résultat » muet."""
-    caches = notes_sans_type(base)
+def avis_type_index(base: Path) -> None:
+    """Sur stderr : des notes « type: index » ne donnent sinon qu'un « aucun résultat » muet."""
+    caches = notes_de_type_index(base)
     if not caches:
         return
     n = len(caches)
     exemples = ", ".join(caches[:3]) + (", …" if n > 3 else "")
-    print(tr(f"mem : {n} note{'s' if n > 1 else ''} à la racine sans « type: » ({exemples}) : "
-             f"classée{'s' if n > 1 else ''} index, hors de la recherche par défaut ; ajouter « type: » à l'en-tête "
-             "(ou chercher avec --type index)",
-             f"mem: {n} root note{'s' if n > 1 else ''} without \"type:\" ({exemples}): filed as index, left out of "
-             "default searches; add \"type:\" to the header (or search with --type index)"), file=sys.stderr)
+    print(tr(f"mem : {n} note{'s' if n > 1 else ''} « type: index » ({exemples}) : hors de la recherche par défaut ; "
+             "changer ce type dans l'en-tête (ou chercher avec --type index)",
+             f"mem: {n} \"type: index\" note{'s' if n > 1 else ''} ({exemples}): left out of default searches; "
+             "change that type in the header (or search with --type index)"), file=sys.stderr)
 
 
 def afficher(resultats, question: str = ""):
@@ -2007,12 +2014,10 @@ def etat(racine: Path, base: Path):
                  f"  meaning incomplete ({total - avec} without a vector): {raison_sens()}; then \"mem index\""))
     for type_, nb in con.execute("SELECT type, count(*) FROM passages GROUP BY type ORDER BY 2 DESC"):
         print(tr(f"  {type_} : {nb}", f"  {type_}: {nb}"))
-    caches = notes_sans_type(base)
+    caches = notes_de_type_index(base)
     if caches:
-        print(tr(f"notes racines sans type (classées index, hors recherche par défaut ; ajouter « type: » ou --type index) : "
-                 f"{', '.join(caches)}",
-                 f"root notes without a type (filed as index, left out of default searches; add \"type:\" or --type index): "
-                 f"{', '.join(caches)}"))
+        print(tr(f"notes « type: index » (hors de la recherche par défaut ; --type index pour y chercher) : {', '.join(caches)}",
+                 f"\"type: index\" notes (left out of default searches; --type index searches them): {', '.join(caches)}"))
     docs = con.execute("SELECT fichier, erreur, tronque FROM documents ORDER BY fichier").fetchall()
     if convertisseur():
         rates = [(f, e) for f, e, _ in docs if e]
@@ -3392,15 +3397,14 @@ def bench(racine: Path, base: Path, fichier: Path, n: int = 10) -> int:
         print(tr(f"note attendue introuvable : {a}", f"expected note not found: {a}"))
     assurer_index(racine, base)
     attendues_toutes = {a for _, att in questions for a in att}
-    cachees = sorted(attendues_toutes & set(notes_sans_type(base))) if not MODE_CODE else []
+    cachees = sorted(attendues_toutes & set(notes_de_type_index(base))) if not MODE_CODE else []
     if cachees:  # chercher() laisse l'index de côté, ces notes ne peuvent jamais sortir
         nb = len(cachees)  # pas « n » : c'est le nombre de résultats demandés à chercher(), plus bas
         exemples = ", ".join(cachees[:3]) + (", …" if nb > 3 else "")
-        print(tr(f"{nb} note{'s' if nb > 1 else ''} attendue{'s' if nb > 1 else ''} à la racine sans « type: » ({exemples}) : "
-                 f"classée{'s' if nb > 1 else ''} index, la recherche ne {'les' if nb > 1 else 'la'} renvoie jamais ; "
-                 "ajouter « type: » à l'en-tête",
-                 f"{nb} expected note{'s' if nb > 1 else ''} at the root without \"type:\" ({exemples}): filed as index, "
-                 "never returned by searches; add \"type:\" to the header"))
+        print(tr(f"{nb} note{'s' if nb > 1 else ''} attendue{'s' if nb > 1 else ''} « type: index » ({exemples}) : la "
+                 f"recherche ne {'les' if nb > 1 else 'la'} renvoie jamais ; changer ce type dans l'en-tête",
+                 f"{nb} expected \"type: index\" note{'s' if nb > 1 else ''} ({exemples}): never returned by searches; "
+                 "change that type in the header"))
     rangs = []
     for q, attendues in questions:
         fichiers = [r[0] for r in chercher(racine, base, q, n * PAR_FICHIER if MODE_CODE else n)]
@@ -3416,7 +3420,7 @@ def bench(racine: Path, base: Path, fichier: Path, n: int = 10) -> int:
     mrr = sum(1 / r for r in rangs if r) / nb
     print(tr(f"\n{nb} questions : top 1 {top1}/{nb}, top 3 {top3}/{nb}, MRR {mrr:.2f}",
              f"\n{nb} questions: top 1 {top1}/{nb}, top 3 {top3}/{nb}, MRR {mrr:.2f}"))
-    # 3 : notes attendues sans type, score faussé ; 2 : jeu de questions à mettre à jour,
+    # 3 : notes attendues « type: index », score faussé ; 2 : jeu de questions à mettre à jour,
     # le score, lui, est valable
     return 3 if cachees else 2 if absentes else 0
 
@@ -5296,7 +5300,7 @@ def main(argv=None) -> int:
                        reclasse=not args.vite, dans=dans)
         sortie(res, racine)
         if not res and not args.type and not dans:
-            avis_sans_type(base)
+            avis_type_index(base)
         if args.tous:
             liste = Path.home() / ".config" / "mem" / "dossiers"
             try:
@@ -5315,7 +5319,7 @@ def main(argv=None) -> int:
                                    args.archives, reclasse=not args.vite, dans=dans)
                     sortie(res, autre)
                     if not res and not args.type and not dans:
-                        avis_sans_type(base_par_defaut(autre))
+                        avis_type_index(base_par_defaut(autre))
     elif args.cmd == "voir":
         return voir(racine, base, args.cible)
     elif args.cmd == "liens":
@@ -5330,7 +5334,7 @@ def main(argv=None) -> int:
     elif args.cmd == "indexer":
         total, refus = indexer(racine, base)
         print(tr(f"{total} passages indexés, {refus} lignes refusées", f"{total} passages indexed, {refus} lines refused"))
-        avis_sans_type(base)
+        avis_type_index(base)
     elif args.cmd == "etat":
         etat(racine, base)
     elif args.cmd == "perimes":

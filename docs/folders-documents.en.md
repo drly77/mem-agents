@@ -24,9 +24,9 @@ mem --dir ~/Obsidian/MyVault search "handover plan"
 ```
 
 - Each folder has its own index, and results are given folder by folder.
-- **A note at the root of the folder, without `type:` in its header, is left out of the search**: `mem` takes it for an
-  index. `mem status` names them, and a search with no result reminds you. Move it to a subfolder, add a `type:` line
-  to its header, or search with `--type index`.
+- Notes are searched wherever they are, at the root or in a subfolder. Two kinds stay out unless you pass
+  `--type index`: a `MEMORY.md` file at the root, which `mem` takes for an agent's index, and a note whose header says
+  `type: index`. To search that `MEMORY.md` too, give it a header with `type: note`.
 - `--all` starts from the current project's memory: outside a project that has one, it refuses. Search with `--dir`
   then, one folder at a time.
 - **Folder tracked by git**: list it in `~/.config/mem/dossiers`, as above. Otherwise `--dir` takes it for a code
@@ -40,6 +40,40 @@ mem --dir ~/Obsidian/MyVault search "handover plan"
 - A line that looks like a secret does not enter the index, as in the memory; this filter lets some through
   (see [Secrets](../README.md#secrets)).
 - The vault's documents (PDF, Word…) are searched too, once `doc-md` is installed (see below).
+
+## Codex memory
+
+Codex can keep its own memory; it is off by default
+([its documentation](https://learn.chatgpt.com/docs/customization/memories.md)). Once turned on, it writes Markdown
+notes to a single folder for all projects: `~/.codex/memories_v2/`, or `~/.codex/memories/` if that one already existed.
+`mem` does not find it on its own, so list it:
+
+```
+mkdir -p ~/.config/mem ~/.local/share/mem
+echo ~/.codex/memories_v2 >> ~/.config/mem/dossiers
+mem --dir ~/.codex/memories_v2 search "deployment"
+```
+
+`memory_summary.md`, which Codex already loads at every session, stays out of default searches. Everything else is
+searched, including the `MEMORY.md` of the older folder, where Codex keeps the essentials.
+
+**To let Codex run `mem` itself**, tell it in `AGENTS.md`, and let it write to the index folder: otherwise `mem` stops
+with an error ("Read-only file system") whenever an index has to be built or refreshed. In `~/.codex/config.toml`, with a
+full path:
+
+```toml
+sandbox_mode = "workspace-write"
+
+[sandbox_workspace_write]
+writable_roots = ["/home/you/.local/share/mem"]
+```
+
+Codex also cuts its commands off the network, Ollama included: `mem` then searches by words only.
+`network_access = true`, in the same section, brings search by meaning back, but opens the network to every command
+Codex runs.
+
+Tested with codex-cli 0.180.0 and its sandbox, on folders laid out as Codex's code describes, not on a memory filled by
+real conversations.
 
 ## Documents: PDF, Word, PowerPoint, Excel
 

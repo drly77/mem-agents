@@ -54,6 +54,17 @@ l'agent ne peut plus tout relire : il se rabat sur `grep`, et passe à côté de
   sans aucun appel réseau ; quand le système le permet, il tourne en plus enfermé sans réseau
   (`unshare -rn`, voir [Installation](#installation)).
 
+### Avec quel agent
+
+| Agent | Les notes qu'il écrit lui-même | Ce qu'il faut faire |
+|---|---|---|
+| **Claude Code**, **OpenClaude** | Markdown, un dossier par projet | rien : `mem` trouve celui du projet |
+| **Codex**, sa mémoire activée | Markdown, un dossier commun à tous les projets | déclarer ce dossier : [la mémoire de Codex](docs/dossiers-documents.fr.md#la-mémoire-de-codex) |
+| **OpenCode** | sa documentation n'en décrit pas | rien à chercher de ce côté ; il peut lancer `mem` sur vos autres notes |
+
+Tout agent qui lance des commandes peut se servir de `mem`, si vous le lui dites dans ses consignes : `CLAUDE.md` pour
+Claude Code, `AGENTS.md` pour Codex et OpenCode. `mem retrouver`, lui, ne lit que les conversations de Claude Code.
+
 ### Pas seulement la mémoire des agents
 
 Vos notes personnelles ou celles de l'équipe se cherchent avec la même commande, par vous comme par vos agents :
@@ -72,7 +83,7 @@ mem chercher --tous "plan de reprise"
 
 Il n'y a rien à installer dans Obsidian : `mem` lit les fichiers `.md`, et une recherche n'en modifie aucun. Une
 application qui range ses notes dans sa propre base (Notion, Joplin…) doit d'abord les exporter en Markdown. Dossiers à
-exclure, liens `[[note]]`, notes à la racine, PDF et Word :
+exclure, liens `[[note]]`, dossiers suivis par git, PDF et Word :
 [Vos autres dossiers et vos documents](docs/dossiers-documents.fr.md).
 
 ### Ce qu'il garantit, et ses limites

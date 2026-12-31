@@ -24,9 +24,9 @@ mem --dossier ~/Obsidian/MonCoffre chercher "plan de reprise"
 ```
 
 - Chaque dossier a son propre index, et les résultats sont donnés dossier par dossier.
-- **Une note posée à la racine du dossier, sans `type:` dans son en-tête, est écartée de la recherche** : `mem` la prend
-  pour un index. `mem etat` les nomme, et une recherche sans résultat le rappelle. Rangez-la dans un
-  sous-dossier, ajoutez une ligne `type:` à son en-tête, ou cherchez avec `--type index`.
+- Les notes se cherchent où qu'elles soient, à la racine comme dans un sous-dossier. Deux restent à part, sauf avec
+  `--type index` : un fichier `MEMORY.md` posé à la racine, que `mem` prend pour l'index d'un agent, et une note que
+  son en-tête classe `type: index`. Pour chercher aussi ce `MEMORY.md`, ajoutez-lui un en-tête avec `type: note`.
 - `--tous` part de la mémoire du projet courant : hors d'un projet qui en a une, il refuse. Cherchez alors avec
   `--dossier`, un dossier à la fois.
 - **Dossier suivi par git** : déclarez-le dans `~/.config/mem/dossiers`, comme ci-dessus. Sans cela, `--dossier` le prend
@@ -41,6 +41,40 @@ mem --dossier ~/Obsidian/MonCoffre chercher "plan de reprise"
 - Une ligne qui ressemble à un secret n'entre pas dans l'index, comme dans la mémoire ; ce filtre en laisse
   passer (voir [Secrets](../README.fr.md#secrets)).
 - Les documents du coffre (PDF, Word…) sont cherchés aussi, une fois `doc-md` installé (voir plus bas).
+
+## La mémoire de Codex
+
+Codex peut tenir sa propre mémoire ; elle est éteinte au départ
+([sa documentation](https://learn.chatgpt.com/docs/customization/memories.md)). Une fois activée, elle écrit des notes
+Markdown dans un seul dossier pour tous les projets : `~/.codex/memories_v2/`, ou `~/.codex/memories/` s'il existait déjà.
+`mem` ne le trouve pas tout seul, déclarez-le :
+
+```
+mkdir -p ~/.config/mem ~/.local/share/mem
+echo ~/.codex/memories_v2 >> ~/.config/mem/dossiers
+mem --dossier ~/.codex/memories_v2 chercher "déploiement"
+```
+
+`memory_summary.md`, que Codex charge déjà à chaque session, reste hors de la recherche par défaut. Le reste se
+cherche, y compris le `MEMORY.md` de l'ancien dossier, où Codex range l'essentiel.
+
+**Pour que Codex lance `mem` lui-même**, dites-le-lui dans `AGENTS.md`, et laissez-le écrire dans le dossier des index :
+sinon, `mem` s'arrête sur une erreur (« Read-only file system ») dès qu'un index est à faire ou à refaire. Dans
+`~/.codex/config.toml`, avec un chemin complet :
+
+```toml
+sandbox_mode = "workspace-write"
+
+[sandbox_workspace_write]
+writable_roots = ["/home/vous/.local/share/mem"]
+```
+
+Codex coupe aussi le réseau de ses commandes, Ollama compris : `mem` n'y cherche alors que par les mots.
+`network_access = true`, dans la même section, lui rend la recherche par le sens, mais ouvre le réseau à toutes les
+commandes de Codex.
+
+Essayé avec codex-cli 0.180.0 et son bac à sable, sur des dossiers rangés comme le décrit le code de Codex, pas sur une
+mémoire remplie par de vraies conversations.
 
 ## Documents : PDF, Word, PowerPoint, Excel
 

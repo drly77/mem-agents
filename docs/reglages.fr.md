@@ -50,10 +50,12 @@ la date y compte plus que la proximité de sens, et `mem` met alors les passages
 Conventions reconnues : l'en-tête YAML des notes Claude Code (`name`, `description`, `metadata.type`),
 les dates en tête d'entrée (`- 08/11 …`, `## 2026-11-08`), et les notes de reprise (« POINT DE
 REPRISE ») traitées comme un journal : leurs vieux passages passent derrière les règles, sauf si la
-question demande le « dernier » état. Une note posée à la racine de la mémoire sans `type:` est
-traitée comme un index et reste hors de la recherche par défaut ; `mem etat` la signale, et `mem chercher` aussi
-quand il ne trouve rien. `mem bench` rend le code 3 si une question attend une telle note, car le score est alors
-faux, et le code 2 si une note attendue n'existe pas.
+question demande le « dernier » état.
+
+Le fichier que l'agent charge déjà à chaque session reste hors de la recherche par défaut : `MEMORY.md` à la racine de la
+mémoire, ou `memory_summary.md` s'il y en a un (Codex). Une note que son en-tête classe `type: index` aussi : `mem etat` la
+signale, et `mem chercher` quand il ne trouve rien. `mem bench` rend le code 3 si une question attend une telle note, car
+le score est alors faux, et le code 2 si une note attendue n'existe pas.
 
 Les paroles d'une vidéo gardées dans une note, une phrase minutée par ligne (`> 12:34 texte`), sont découpées en
 passages d'environ 1 200 caractères, toujours au début d'une ligne minutée.

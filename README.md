@@ -52,6 +52,17 @@ everything: it falls back to `grep`, and misses what was written in other words.
   network calls; where the system allows it, it also runs locked out of the network (`unshare -rn`,
   see [Install](#install)).
 
+### Which agents
+
+| Agent | The notes it writes itself | What you need to do |
+|---|---|---|
+| **Claude Code**, **OpenClaude** | Markdown, one folder per project | nothing: `mem` finds the project's folder |
+| **Codex**, with its memory turned on | Markdown, one folder shared by all projects | list that folder: [Codex memory](docs/folders-documents.en.md#codex-memory) |
+| **OpenCode** | its documentation describes none | nothing to search there; it can run `mem` on your other notes |
+
+Any agent that runs commands can use `mem`, once its instructions say so: `CLAUDE.md` for Claude Code, `AGENTS.md` for
+Codex and OpenCode. `mem recall` only reads Claude Code conversations.
+
 ### Not only the agents' memory
 
 Your own notes, or your team's, are searched with the same command, by you or by your agents:
@@ -70,7 +81,7 @@ mem search --all "handover plan"
 
 There is nothing to install in Obsidian: `mem` reads the `.md` files, and a search changes none of them. An
 application that keeps its notes in its own database (Notion, Joplin…) has to export them to Markdown first. Folders to
-exclude, `[[note]]` links, notes at the root, PDF and Word:
+exclude, `[[note]]` links, folders tracked by git, PDF and Word:
 [Your other folders and your documents](docs/folders-documents.en.md).
 
 ### What it guarantees, and its limits
