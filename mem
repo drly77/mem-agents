@@ -2308,16 +2308,35 @@ RENVOI_LIEN = re.compile(r"\[\[(?!\s)([^\[\]|#]+?)\\?(?:#[^\[\]|]*)?(?:\|(?:(?!\
 RENVOI_INDEX = re.compile(r"\]\(([^)#\s]+\.md)(?:#[^)\s]*)?\)")  # « x.md#section » : x.md
 
 
+# Bloc de code, comme le lit Markdown : ouverture derrière une citation, une puce ou un numéro ; une ligne qui contient
+# encore un ` après ``` n'ouvre rien ; une fermeture est au moins aussi longue et ne porte pas de mot.
+BLOC_OUVRE = re.compile(r"(?:\s|>|[-*+]\s|\d{1,9}[.)]\s)*(`{3,}(?=[^`]*$)|~{3,})")
+BLOC_FERME = re.compile(r"[\s>]*(`{3,}|~{3,})\s*$")
+
+
 def lignes_et_code(lignes):
-    """(numéro, ligne, dans un bloc de code) ; les clôtures ``` et ~~~ comptent comme du code."""
-    bloc = None  # clôture du bloc en cours
-    for n, l in enumerate(lignes, start=1):
-        debut = l.lstrip()[:3]
-        if debut in ("```", "~~~"):
-            bloc = None if bloc == debut else (bloc or debut)
-            yield n, l, True
-        else:
-            yield n, l, bloc is not None
+    """(numéro, ligne, dans un bloc de code), clôtures comprises. Un bloc jamais refermé n'en est pas un : mieux vaut
+    signaler un lien de trop que d'en taire un jusqu'à la fin de la note."""
+    lignes = list(lignes)
+    fermes = [(m[1][0], len(m[1])) if (m := BLOC_FERME.match(l)) else None for l in lignes]
+    fin, sans_fin = 0, {}  # sans_fin : longueur à partir de laquelle plus rien ne ferme, par signe
+    for i, l in enumerate(lignes):
+        if i >= fin and (m := BLOC_OUVRE.match(l)):
+            signe, long = m[1][0], len(m[1])
+            if long < sans_fin.get(signe, math.inf):
+                fin = next((j + 1 for j in range(i + 1, len(lignes))
+                            if fermes[j] and fermes[j][0] == signe and fermes[j][1] >= long), fin)
+                if fin <= i:
+                    sans_fin[signe] = long
+        yield i + 1, l, i < fin
+
+
+def existe(p: Path) -> bool:
+    """p.exists(), et False pour un nom que le disque refuse (plus de 255 octets) au lieu d'une erreur."""
+    try:
+        return p.exists()
+    except (OSError, ValueError):
+        return False
 
 
 def liens_ecrits(l: str) -> tuple[list[str], list[str]]:
@@ -2335,7 +2354,7 @@ def liens_ecrits(l: str) -> tuple[list[str], list[str]]:
 def chemin_ecrit(dossier: Path, f: str) -> Path:
     """Fichier visé par [titre](f) : f tel quel s'il existe, sinon décodé (« deux%20mots.md » : « deux mots.md »)."""
     p = dossier / f
-    if "%" not in f or p.exists():
+    if "%" not in f or existe(p):
         return p
     decode = urllib.parse.unquote(f)
     return p if "\0" in decode else dossier / decode
@@ -2455,7 +2474,7 @@ def renvois_morts(racine: Path, depots: list[Path], dans: str | None = None) -> 
                 chemin = m.group(1).rstrip(".,;:")
                 if l[m.end():m.end() + 1] in ("<", "{", "*", "$", "…") or "…" in chemin:
                     continue  # gabarit (~/coffre-<date>), pas un fichier
-                if not Path(chemin).expanduser().exists():
+                if not existe(Path(chemin).expanduser()):
                     morts[rel].append((n, "chemin", chemin))
                 else:
                     presents.append(Path(chemin).expanduser())
@@ -2465,7 +2484,7 @@ def renvois_morts(racine: Path, depots: list[Path], dans: str | None = None) -> 
                         or f.startswith("scratchpad/")  # gabarit, ou brouillon de session (jetable par nature)
                         or l[m.start() - 2:m.start()] == "]("):  # lien d'index : vérifié plus bas, une seule fois
                     continue
-                if f not in suivis and not any((base_ / f).exists() for base_ in (racine, p.parent, *depots)):
+                if f not in suivis and not any(existe(base_ / f) for base_ in (racine, p.parent, *depots)):
                     morts[rel].append((n, "fichier", f))
             for m in RENVOI_COMMIT.finditer(l):
                 h = m.group(1)
@@ -2481,7 +2500,7 @@ def renvois_morts(racine: Path, depots: list[Path], dans: str | None = None) -> 
                 if nom.removesuffix(".md") not in noms:
                     liens[nom] += 1
             if p.name == "MEMORY.md":
-                index_morts += [(rel, n, f) for f in chemins if not chemin_ecrit(p.parent, f).exists()]
+                index_morts += [(rel, n, f) for f in chemins if not existe(chemin_ecrit(p.parent, f))]
     inconnus = set(commits)
     for d in depots:
         if not inconnus:
@@ -2554,7 +2573,7 @@ def renvois_remplaces(racine: Path, dans: str | None = None) -> list[tuple[str, 
             if p.name == "MEMORY.md":
                 for f in chemins:
                     cible = chemin_ecrit(p.parent, f).resolve()
-                    if cible.exists() and cible.is_relative_to(racine.resolve()):
+                    if existe(cible) and cible.is_relative_to(racine.resolve()):
                         e = etat(str(cible.relative_to(racine.resolve())), rel)
                         if e:
                             trouves.append((rel, n, f, *e))
