@@ -9,14 +9,32 @@ Chez nous, le coffre **Obsidian** de l'équipe (environ un millier de notes) fai
 nos projets de développement, et les agents y cherchent avec la même commande que dans leur mémoire.
 
 ```
+# déclarer le dossier, un par ligne
 mkdir -p ~/.config/mem
-echo ~/Obsidian/MonCoffre >> ~/.config/mem/dossiers           # un dossier par ligne
-echo ~/Obsidian/MonCoffre/Perso >> ~/.config/mem/exclus       # jamais indexé
-mem chercher --tous "plan de reprise"                         # la mémoire du projet, puis chaque dossier déclaré
-mem --dossier ~/Obsidian/MonCoffre chercher "plan de reprise" # ce dossier seul
+echo ~/Obsidian/MonCoffre >> ~/.config/mem/dossiers
+
+# un sous-dossier à ne jamais indexer
+echo ~/Obsidian/MonCoffre/Perso >> ~/.config/mem/exclus
+
+# la mémoire du projet, puis chaque dossier déclaré
+mem chercher --tous "plan de reprise"
+
+# ce dossier seul
+mem --dossier ~/Obsidian/MonCoffre chercher "plan de reprise"
 ```
 
 - Chaque dossier a son propre index, et les résultats sont donnés dossier par dossier.
+- **Une note posée à la racine du dossier, sans `type:` dans son en-tête, est écartée de la recherche** : `mem` la prend
+  pour un index. `mem etat` les nomme, et une recherche sans résultat le rappelle. Rangez-la dans un
+  sous-dossier, ajoutez une ligne `type:` à son en-tête, ou cherchez avec `--type index`.
+- `--tous` part de la mémoire du projet courant : hors d'un projet qui en a une, il refuse. Cherchez alors avec
+  `--dossier`, un dossier à la fois.
+- **Dossier suivi par git** : déclarez-le dans `~/.config/mem/dossiers`, comme ci-dessus. Sans cela, `--dossier` le prend
+  pour un dépôt de code et refuse ; `MEM_DIR=~/Obsidian/MonCoffre mem chercher "…"` marche aussi.
+- **Logseq** : les pages et les journaux en Markdown sont lus (pas ceux en Org), et les liens `[[page]]` suivis. Ajoutez
+  `logseq/bak` aux exclusions, sinon ses vieilles copies sortent dans les résultats.
+- Les dossiers cachés (`.obsidian`, `.trash`) ne sont jamais lus. Seuls les fichiers `.md` sont des notes, pas les
+  `.txt` ni les `.markdown`.
 - L'en-tête des notes (type, date) est lu comme dans la mémoire ; les liens d'**Obsidian** (`[[note]]`,
   `[[note|alias]]`, `[[note#titre]]`, vers une note d'un sous-dossier) sont suivis par `mem liens` et `mem graphe`.
   Une image intégrée (`![[image.png]]`) est montrée par `mem liens` comme un lien sans note.

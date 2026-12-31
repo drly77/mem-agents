@@ -1,9 +1,11 @@
-# mem — chercher dans la mémoire de vos agents de code
+# mem — chercher dans la mémoire de vos agents, et dans vos notes Markdown
 
 *English: [README.md](README.md)*
 
-`mem` retrouve ce que vos agents ont déjà noté, même quand la question n'emploie pas les mots de la note. C'est un
-seul script Python, qui cherche sur votre machine et dit où chaque passage est écrit (`note:ligne`).
+`mem` retrouve ce que vos agents de code ont déjà noté, même quand la question n'emploie pas les mots de la note. Il
+cherche de la même façon dans vos propres notes Markdown : un coffre **Obsidian**, un dossier **Logseq**, ou n'importe
+quel dossier de fichiers `.md`. C'est un seul script Python, qui cherche sur votre machine et dit où chaque passage est
+écrit (`note:ligne`).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/storyboard-court.fr.sombre.png">
@@ -51,6 +53,29 @@ l'agent ne peut plus tout relire : il se rabat sur `grep`, et passe à côté de
   Qwen3-Reranker-4B, que `llama-server` (llama.cpp) garde chargé et qui les note 10 à la fois,
   sans aucun appel réseau ; quand le système le permet, il tourne en plus enfermé sans réseau
   (`unshare -rn`, voir [Installation](#installation)).
+
+### Pas seulement la mémoire des agents
+
+Vos notes personnelles ou celles de l'équipe se cherchent avec la même commande, par vous comme par vos agents :
+
+```
+# ce dossier seul
+mem --dossier ~/Obsidian/MonCoffre chercher "plan de reprise"
+
+# déclarer le dossier, une fois
+mkdir -p ~/.config/mem
+echo ~/Obsidian/MonCoffre >> ~/.config/mem/dossiers
+
+# depuis un projet : sa mémoire, puis vos dossiers
+mem chercher --tous "plan de reprise"
+```
+
+Il n'y a rien à installer dans Obsidian : `mem` lit les fichiers `.md`, et une recherche n'en modifie aucun. Une
+application qui range ses notes dans sa propre base (Notion, Joplin…) doit d'abord les exporter en Markdown. Dossiers à
+exclure, liens `[[note]]`, notes à la racine, PDF et Word :
+[Vos autres dossiers et vos documents](docs/dossiers-documents.fr.md).
+
+### Ce qu'il garantit, et ses limites
 
 Les notes restent la seule source : `mem` n'en tient qu'un index, refait dès qu'une note change.
 Aucun texte ne quitte la machine ; seule exception, `mem synthese`, qui demande un outil à part, non fourni.

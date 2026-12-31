@@ -1,9 +1,10 @@
-# mem — search your coding agents' memory
+# mem — search your agents' memory, and your Markdown notes
 
 *Français : [README.fr.md](README.fr.md)*
 
-`mem` finds what your agents already wrote down, even when the question does not use the words of the note. It is a
-single Python script that searches on your machine and says where each passage is written (`note:line`).
+`mem` finds what your coding agents already wrote down, even when the question does not use the words of the note. It
+searches your own Markdown notes the same way: an **Obsidian** vault, a **Logseq** folder, or any folder of `.md` files.
+It is a single Python script that searches on your machine and says where each passage is written (`note:line`).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/storyboard-court.en.sombre.png">
@@ -50,6 +51,29 @@ everything: it falls back to `grep`, and misses what was written in other words.
   which `llama-server` (llama.cpp) keeps loaded and which scores them 10 at a time, with no
   network calls; where the system allows it, it also runs locked out of the network (`unshare -rn`,
   see [Install](#install)).
+
+### Not only the agents' memory
+
+Your own notes, or your team's, are searched with the same command, by you or by your agents:
+
+```
+# this folder only
+mem --dir ~/Obsidian/MyVault search "handover plan"
+
+# list the folder, once
+mkdir -p ~/.config/mem
+echo ~/Obsidian/MyVault >> ~/.config/mem/dossiers
+
+# from a project: its memory, then your folders
+mem search --all "handover plan"
+```
+
+There is nothing to install in Obsidian: `mem` reads the `.md` files, and a search changes none of them. An
+application that keeps its notes in its own database (Notion, Joplin…) has to export them to Markdown first. Folders to
+exclude, `[[note]]` links, notes at the root, PDF and Word:
+[Your other folders and your documents](docs/folders-documents.en.md).
+
+### What it guarantees, and its limits
 
 The notes stay the only source of truth: `mem` only keeps an index, rebuilt whenever a note changes.
 No text leaves the machine; the one exception is `mem synthesize`, which needs a separate tool, not included.
